@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Forge</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- STUB - M2. Left: chat. Right: live work panels (terminal / code / research). -->
+  <div id="app">
+    <section id="chat">
+      <header>Forge</header>
+      <div id="messages"></div>
+      <form id="composer"><input id="input" placeholder="Ask Forge..." autocomplete="off" /></form>
+    </section>
+    <section id="work">
+      <nav id="tabs">
+        <button data-tab="terminal" class="active">Terminal</button>
+        <button data-tab="code">Code</button>
+        <button data-tab="research">Research</button>
+      </nav>
+      <div id="panel-terminal" class="panel active"></div>
+      <div id="panel-code" class="panel"></div>
+      <div id="panel-research" class="panel"></div>
+    </section>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

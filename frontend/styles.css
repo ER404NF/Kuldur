@@ -1,0 +1,13 @@
+/* Forge UI (STUB - M2) */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #0f1115; color: #e6e6e6; }
+#app { display: grid; grid-template-columns: 1fr 1fr; height: 100vh; }
+#chat, #work { display: flex; flex-direction: column; min-height: 0; }
+#chat { border-right: 1px solid #222; }
+#messages, .panel { flex: 1; overflow: auto; padding: 12px; }
+#tabs button { background: #1a1d24; color: #aaa; border: 0; padding: 8px 14px; cursor: pointer; }
+#tabs button.active { color: #fff; background: #222733; }
+.panel { display: none; font-family: ui-monospace, monospace; font-size: 13px; }
+.panel.active { display: block; }
+#composer { display: flex; padding: 10px; border-top: 1px solid #222; }
+#input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #333; background: #11141a; color: #fff; }
