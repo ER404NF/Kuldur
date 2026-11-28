@@ -1,13 +1,31 @@
-# Decisions (locked 2026-11-28)
+# Decisions
 
-1. **Two models**: fast abliterated 8B for research/learning + a 14B-class coder
-   for heavy coding. Switchable per task.
+Originally locked 2026-11-28; revised after the M0 benchmarks and the M1.5 design.
+
+1. **One model**: `huihui_ai/qwen3-coder-abliterated:30b` (MoE, ~3B active) is both
+   agent and coder. Chosen because it passed 6/6 coding tasks (8B: 3/6, 14B: 4/6) and
+   is abliterated. Cost: ~9 tok/s on this laptop. The 8B, 14B and 7B were removed
+   (`ollama pull huihui_ai/qwen3-abliterated:8b` brings the 8B back). See `docs/BENCHMARKS.md`.
 2. **Research view**: step-by-step (each page opened + text read) via OpenCLI.
    Not a literal "watch the browser scroll" view.
 3. **Build**: custom backend + custom UI (not wrapping an existing agent).
-4. **No desktop control** — to spare the laptop and reduce risk.
-5. **Sandboxed**: path allowlist + confirm-before-risky; web content untrusted.
+4. **No screen control** (mouse/keyboard/screenshots): it needs a vision model and
+   this hardware has no memory left for one. *Revised*: file, terminal, git and web
+   access ARE allowed, controlled per folder/area by the user (decision 5).
+5. **Permissions are user-owned** (`config/permissions.yaml`): per folder read/write/delete
+   and per area (terminal, git, web, downloads) = off | ask | allow, plus an optional
+   `auto_approve`. The agent cannot change them; its own settings, code and logs are
+   protected paths, and tampering is detected, undone and logged.
+6. **Auto-approve has limits**: never overrides hard denials, never applies after the
+   agent read untrusted web content in the same turn, never after the user said no.
+7. **Deletes go to the Recycle Bin / Trash** (`delete_file` tool). Shell delete
+   commands are blocked.
+8. **Every action is logged** to `logs/audit-*.jsonl` (file contents are not logged).
+9. **Cross-platform**: Windows now; macOS paths written but untested (a Mac mini M4
+   with 32 GB could run the same 30B model in fast memory).
 
 ## Hard constraint
-8 GB VRAM. 8B runs fast on GPU; 14B spills to CPU (slower); 27B+ not viable
-locally. "Self-improvement" = growing memory + skills, not changing weights.
+8 GB VRAM + 16 GB RAM. The 30B runs ~60-70% on CPU and leaves almost no free RAM.
+"Self-improvement" = growing memory + skills, not changing weights.
+The terminal sandbox is a guard rail, not a security boundary: for real isolation,
+run Forge under a restricted OS user or a VM.

@@ -27,3 +27,11 @@ brain/vault/.obsidian/workspace*.json
 logs/
 *.log
 .cache/
+
+# Agent workspace: contents are scratch output, keep only the folder
+workspace/*
+!workspace/.gitkeep
+.pytest_cache/
+
+# Your personal permissions (the example file is committed)
+config/permissions.yaml

@@ -20,13 +20,13 @@ filtering, and full tool access — a coding + research agent you own.
 8 GB VRAM means ~8B models run fast and fully on GPU; ~14B runs with partial CPU
 offload (slower). 27B+ is NOT viable locally on this machine.
 
-## Models (two-model setup)
-| Role | Model (verify exact tag at M0) | Approx size | Notes |
-|------|-------------------------------|-------------|-------|
-| Research / agent | `huihui_ai/qwen3-abliterated:8b` | ~5 GB Q4 | Fast, strong tool-calling |
-| Heavy coding | `qwen2.5-coder:14b` (or abliterated variant) | ~9 GB Q4 | Smarter on code, slower |
+## Model
+| Role | Model | Size | Notes |
+|------|-------|------|-------|
+| Agent + coder | `huihui_ai/qwen3-coder-abliterated:30b` | ~18 GB | MoE (~3B active), abliterated; ~9 tok/s here, 6/6 on our coding tests |
 
-Served locally by **Ollama** (OpenAI-compatible API at http://localhost:11434).
+Served locally by **Ollama** (http://localhost:11434). Benchmarks and the models we
+rejected are in `docs/BENCHMARKS.md`.
 
 ## What it does
 - **Chat** with the agent.
@@ -36,17 +36,20 @@ Served locally by **Ollama** (OpenAI-compatible API at http://localhost:11434).
   and writes, with semantic search.
 - **Skills**: reusable scripts it saves and reuses (the realistic form of
   "self-improvement" — the model's weights never change).
-- **No desktop control** (by design).
+- **You control what it can touch**: per-folder permissions, deletes go to the Recycle Bin,
+  every action is logged, and it cannot change its own settings.
+- **No screen control** (mouse/keyboard) by design.
 
 ## Status
-Scaffold only. See `ROADMAP.md` for milestones. Nothing is implemented yet;
-files under `backend/`, `frontend/`, and `brain/` are stubs with TODOs.
+M0 (models), M1 (CLI agent) and M1.5 (permissions, audit log) are done and tested
+(143 tests). Not built yet: the web UI (M2), web research (M3), the Brain (M4), skills (M5).
+Try it: `python -m backend.cli "your task"` (see Quickstart).
 
-## Quickstart (once implemented)
+## Quickstart
 ```
 # 1. Install Ollama models (M0)
-ollama pull huihui_ai/qwen3-abliterated:8b
-ollama pull qwen2.5-coder:14b
+ollama pull huihui_ai/qwen3-coder-abliterated:30b
+ollama pull nomic-embed-text
 
 # 2. Python env
 python -m venv .venv
@@ -56,9 +59,12 @@ pip install -r requirements.txt
 # 3. Config
 copy .env.example .env    # edit model names/paths if needed
 
-# 4. Run (M2+)
-python -m backend.main
-# then open frontend/index.html (or the served URL)
+# 4. Permissions (optional; safe defaults apply without it)
+copy config\permissions.example.yaml config\permissions.yaml    # then edit it yourself
+
+# 5. Run (CLI now; the web UI arrives in M2)
+python -m backend.cli "your task"
+python -m backend.cli --permissions     # show what the agent may touch
 ```
 
 ## Safety (read this)
