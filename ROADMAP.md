@@ -6,12 +6,12 @@ Locked decisions (see `docs/DECISIONS.md`): two models (fast 8B research + heavy
 Legend: [ ] todo  [~] in progress  [x] done
 
 ## M0 — Foundation
-- [ ] Verify exact Ollama tags for the two models (search ollama.com / HF).
-- [ ] `ollama pull` both models.
-- [ ] Benchmark tokens/sec on the 4060 for each (note in `docs/BENCHMARKS.md`).
-- [ ] Confirm tool-calling works: send a tool schema, verify the model emits a
-      valid tool call (Qwen handles this well; the coder may need prompt tweaks).
-- [ ] Decide context length per model (VRAM-limited; start 8k, test higher).
+- [x] Verify exact Ollama tags for the two models (search ollama.com / HF).
+- [x] `ollama pull` both models.
+- [x] Benchmark tokens/sec on the 4060 for each (note in `docs/BENCHMARKS.md`).
+- [x] Confirm tool-calling works: agent 8B 5/5 native; coder 14B 0/5 structured
+      (emits correct JSON in `content`; M1 loop parses it as a fallback).
+- [x] Decide context length per model: agent 8k, coder 4k (see `docs/BENCHMARKS.md`).
 Deliverable: two working local models you can chat with.
 
 ## M1 — Agent core (CLI, no UI)

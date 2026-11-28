@@ -1,0 +1,40 @@
+{
+  "coder30B": {
+    "lru_cache": {
+      "pass": true,
+      "secs": 196,
+      "tokens": 166,
+      "note": "PASS"
+    },
+    "expr_eval": {
+      "pass": true,
+      "secs": 56,
+      "tokens": 507,
+      "note": "PASS"
+    },
+    "dijkstra": {
+      "pass": true,
+      "secs": 25,
+      "tokens": 212,
+      "note": "PASS"
+    },
+    "toposort": {
+      "pass": true,
+      "secs": 35,
+      "tokens": 298,
+      "note": "PASS"
+    },
+    "fix_bug": {
+      "pass": true,
+      "secs": 22,
+      "tokens": 89,
+      "note": "PASS"
+    },
+    "wordwrap": {
+      "pass": true,
+      "secs": 26,
+      "tokens": 186,
+      "note": "PASS"
+    }
+  }
+}

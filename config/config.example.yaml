@@ -1,13 +1,14 @@
 # Copy to config/config.yaml and edit.
 models:
-  agent: huihui_ai/qwen3-abliterated:8b   # research / learning / tool use
-  coder: qwen2.5-coder:14b                # heavy coding
+  agent: huihui_ai/qwen3-coder-abliterated:30b   # research / learning / tool use
+  coder: huihui_ai/qwen3-coder-abliterated:30b                # heavy coding
   embed: nomic-embed-text
   default: agent
 
 ollama:
   host: http://localhost:11434
-  max_context_tokens: 8192
+  max_context_tokens: 8192        # agent; the coder uses 4096 (see docs/BENCHMARKS.md)
+  coder_context_tokens: 4096
 
 paths:
   brain_vault: ./brain/vault
