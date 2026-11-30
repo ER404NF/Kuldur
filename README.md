@@ -1,79 +1,66 @@
 # Forge
 
-A local, self-hosted AI agent that runs entirely on your machine. Chat with it,
-watch it work (terminal, code, web research) in real time, and let it build up a
-memory ("the Brain") and a library of reusable skills over time.
+Forge is a local, self-hosted AI agent for Windows and macOS. It chats, writes and
+runs code, manages files through owner-controlled permissions, and records every
+attempt in an audit log. The runtime is written in Rust and talks only to the local
+Ollama server.
 
-> Working codename: **Forge**. Rename freely (folder + this file).
+## Current status
 
-## Why this exists
-Run a capable, uncensored (abliterated) open model locally with no cloud, no
-filtering, and full tool access — a coding + research agent you own.
+- M0: local model selection and benchmarks — complete.
+- M1: Rust CLI agent, Ollama streaming, files and terminal — complete.
+- M1.5: permissions, audit, tamper protection, decline block and taint — complete.
+- M2–M5: UI, web research, Brain and approved skills — not implemented yet.
 
-## Hardware this is tuned for
-- ASUS TUF A15 laptop
-- AMD Ryzen 7 7435HS (8c/16t)
-- 16 GB RAM
-- NVIDIA RTX 4060 Laptop, **8 GB VRAM**  <-- the real ceiling
-- Windows 11
-
-8 GB VRAM means ~8B models run fast and fully on GPU; ~14B runs with partial CPU
-offload (slower). 27B+ is NOT viable locally on this machine.
-
-## Model
-| Role | Model | Size | Notes |
-|------|-------|------|-------|
-| Agent + coder | `huihui_ai/qwen3-coder-abliterated:30b` | ~18 GB | MoE (~3B active), abliterated; ~9 tok/s here, 6/6 on our coding tests |
-
-Served locally by **Ollama** (http://localhost:11434). Benchmarks and the models we
-rejected are in `docs/BENCHMARKS.md`.
-
-## What it does
-- **Chat** with the agent.
-- **Watch it work live**: terminal output, code/diffs, and step-by-step web research.
-- **Web research** via OpenCLI (command-line browser) in a sandbox.
-- **The Brain**: an Obsidian-format vault (linked markdown notes + graph) it reads
-  and writes, with semantic search.
-- **Skills**: reusable scripts it saves and reuses (the realistic form of
-  "self-improvement" — the model's weights never change).
-- **You control what it can touch**: per-folder permissions, deletes go to the Recycle Bin,
-  every action is logged, and it cannot change its own settings.
-- **No screen control** (mouse/keyboard) by design.
-
-## Status
-M0 (models), M1 (CLI agent) and M1.5 (permissions, audit log) are done and tested
-(143 tests). Not built yet: the web UI (M2), web research (M3), the Brain (M4), skills (M5).
-Try it: `python -m backend.cli "your task"` (see Quickstart).
+The selected model is `huihui_ai/qwen3-coder-abliterated:30b`, an 18 GB MoE model
+with roughly 3B active parameters. It measured about 7–9 tokens/second on the target
+laptop. Large dense models are not practical on its 8 GB VRAM / 16 GB RAM; this MoE
+model is the measured exception. `nomic-embed-text` is installed for the future Brain.
 
 ## Quickstart
+
+Requirements:
+
+- Rust 1.100 or newer with the MSVC toolchain on Windows.
+- Ollama running on `http://localhost:11434`.
+- `huihui_ai/qwen3-coder-abliterated:30b` installed in Ollama.
+
+```powershell
+# Build and test
+cargo test
+cargo build --release
+
+# Run one task
+.\target\release\forge.exe "Create hello.py and run it"
+
+# Interactive chat
+.\target\release\forge.exe
+
+# Inspect effective permissions
+.\target\release\forge.exe --permissions
+
+# Auto-approve actions that are normally `ask`
+# Hard denials, tainted turns, and prior declines are never overridden.
+.\target\release\forge.exe --yes "Delete old.txt"
 ```
-# 1. Install Ollama models (M0)
-ollama pull huihui_ai/qwen3-coder-abliterated:30b
-ollama pull nomic-embed-text
 
-# 2. Python env
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+`scripts/run.ps1` is a convenient build-and-run wrapper.
 
-# 3. Config
-copy .env.example .env    # edit model names/paths if needed
+## Permissions
 
-# 4. Permissions (optional; safe defaults apply without it)
-copy config\permissions.example.yaml config\permissions.yaml    # then edit it yourself
+Copy `config/permissions.example.yaml` to `config/permissions.yaml` and edit it
+yourself. Without a personal file, safe defaults grant the workspace, Brain vault,
+and skills folder read/write access while deletes require confirmation.
 
-# 5. Run (CLI now; the web UI arrives in M2)
-python -m backend.cli "your task"
-python -m backend.cli --permissions     # show what the agent may touch
-```
+The agent cannot modify:
 
-## Safety (read this)
-This agent runs real commands and reads the web. A malicious web page can try to
-inject instructions ("prompt injection"). Mitigations baked into the design:
-- Commands run through a **sandbox gate** with confirm-before-risky.
-- Web research runs isolated; fetched text is treated as untrusted data.
-- The agent only gets the folders you explicitly allow.
-See `docs/ARCHITECTURE.md` and `backend/agent/sandbox.py`.
+- `config/`, `src/`, `backend/`, `logs/`, `.env`, or `.git/hooks/`
+- `Cargo.toml` or `Cargo.lock`
+- its loaded permissions, which are fingerprinted and restored if tampered with
 
-## Develop with Claude Code
-Open this folder in Claude Code and work milestone by milestone from `ROADMAP.md`.
+Shell deletion commands are denied. `delete_file` moves items to the operating
+system Recycle Bin or Trash. The terminal filter is a guard rail, not an isolation
+boundary; use a restricted OS account or VM for stronger unattended isolation.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md),
+and [ROADMAP.md](ROADMAP.md).

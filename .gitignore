@@ -35,3 +35,9 @@ workspace/*
 
 # Your personal permissions (the example file is committed)
 config/permissions.yaml
+
+# Rust build output
+/target/
+
+# Local editor/project metadata
+/.serena/

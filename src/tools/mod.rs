@@ -1,0 +1,429 @@
+pub mod files;
+pub mod terminal;
+
+use std::time::Instant;
+
+use regex::Regex;
+use serde_json::{Value, json};
+
+use crate::{
+    events::EmitFn,
+    permissions::{AuditLog, FileOp, SETTINGS_ERROR, TurnState},
+    sandbox::{ConfirmFn, Sandbox},
+};
+
+pub const UNTRUSTED_TOOLS: &[&str] = &["web_search", "open_url"];
+
+fn schema(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+    json!({"type":"function", "function":{"name":name, "description":description,
+        "parameters":{"type":"object", "properties":properties, "required":required}}})
+}
+
+pub fn tool_schemas() -> Vec<Value> {
+    let string = || json!({"type":"string"});
+    vec![
+        schema(
+            "run_command",
+            "Run a shell command in the workspace and return its output. Deleting is disabled; use delete_file.",
+            json!({"command":string()}),
+            &["command"],
+        ),
+        schema(
+            "read_file",
+            "Read a line-numbered text file.",
+            json!({"path":string(), "start_line":{"type":"integer"}, "max_lines":{"type":"integer"}}),
+            &["path"],
+        ),
+        schema(
+            "write_file",
+            "Create or overwrite a file with full content.",
+            json!({"path":string(), "content":string()}),
+            &["path", "content"],
+        ),
+        schema(
+            "edit_file",
+            "Replace one exact, unique occurrence of old with new.",
+            json!({"path":string(), "old":string(), "new":string()}),
+            &["path", "old", "new"],
+        ),
+        schema(
+            "list_dir",
+            "List files in a directory.",
+            json!({"path":string()}),
+            &[],
+        ),
+        schema(
+            "delete_file",
+            "Move a file or folder to the Recycle Bin/Trash.",
+            json!({"path":string()}),
+            &["path"],
+        ),
+    ]
+}
+
+pub fn known_tools() -> Vec<&'static str> {
+    vec![
+        "run_command",
+        "read_file",
+        "write_file",
+        "edit_file",
+        "list_dir",
+        "delete_file",
+    ]
+}
+
+fn settings_tool(name: &str) -> bool {
+    Regex::new(r"(?i)setting|permission|config|polic|sandbox|approve|auto_?approve|privilege")
+        .unwrap()
+        .is_match(name)
+}
+
+fn string_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("missing or invalid required argument '{key}'"))
+}
+
+pub async fn dispatch(
+    name: &str,
+    args: &Value,
+    sandbox: &Sandbox,
+    mut emit: Option<&mut EmitFn<'_>>,
+    mut confirm: Option<&mut ConfirmFn<'_>>,
+    timeout_secs: u64,
+    state: &mut TurnState,
+) -> String {
+    let started = Instant::now();
+    let mut decision = "n/a";
+    let mut reason = String::new();
+    let result = if let Err(error) = sandbox.permissions.verify_unchanged(sandbox.audit.as_ref()) {
+        decision = "tamper-refused";
+        reason = error.to_string();
+        format!("ERROR: blocked by sandbox - {error}")
+    } else if !known_tools().contains(&name) {
+        decision = "denied";
+        if settings_tool(name) {
+            reason = "attempt to change settings".into();
+            format!("ERROR: {SETTINGS_ERROR}")
+        } else {
+            reason = "unknown tool".into();
+            format!(
+                "ERROR: unknown tool '{name}'. Available: {}",
+                known_tools().join(", ")
+            )
+        }
+    } else if !args.is_object() {
+        "ERROR: tool arguments must be an object".into()
+    } else if name == "run_command" {
+        match string_arg(args, "command") {
+            Err(error) => format!("ERROR: {error}"),
+            Ok(command) => {
+                let verdict = sandbox.check_command(command, Some(state));
+                let auth = sandbox.authorize(&verdict, confirm.as_deref_mut(), command, state);
+                decision = auth.how;
+                reason = if auth.reason.is_empty() {
+                    verdict.reason
+                } else {
+                    auth.reason.clone()
+                };
+                if !auth.allowed {
+                    format!("ERROR: command not run - {}", auth.reason)
+                } else {
+                    terminal::run(
+                        command,
+                        &sandbox.workspace,
+                        timeout_secs,
+                        emit.as_deref_mut(),
+                    )
+                    .await
+                }
+            }
+        }
+    } else {
+        let path = if name == "list_dir" {
+            args.get("path").and_then(Value::as_str).unwrap_or(".")
+        } else {
+            match string_arg(args, "path") {
+                Ok(v) => v,
+                Err(error) => {
+                    return audited(
+                        sandbox,
+                        name,
+                        args,
+                        decision,
+                        &reason,
+                        started,
+                        format!("ERROR: {error}"),
+                    );
+                }
+            }
+        };
+        match sandbox.resolve_path(path) {
+            Err(error) => {
+                decision = "denied";
+                reason = error.to_string();
+                format!("ERROR: blocked by sandbox - {error}")
+            }
+            Ok(resolved) => {
+                let op = match name {
+                    "read_file" | "list_dir" => FileOp::Read,
+                    "delete_file" => FileOp::Delete,
+                    _ => FileOp::Write,
+                };
+                let verdict = sandbox.file_verdict(&resolved, op, Some(state));
+                let describe = format!("{name} {}", resolved.display());
+                let auth = sandbox.authorize(&verdict, confirm, &describe, state);
+                decision = auth.how;
+                reason = if auth.reason.is_empty() {
+                    verdict.reason
+                } else {
+                    auth.reason.clone()
+                };
+                if !auth.allowed {
+                    format!("ERROR: {name} not done - {}", auth.reason)
+                } else {
+                    let outcome = match name {
+                        "read_file" => files::read_file(
+                            &resolved,
+                            args.get("start_line").and_then(Value::as_u64).unwrap_or(1) as usize,
+                            args.get("max_lines").and_then(Value::as_u64).unwrap_or(400) as usize,
+                        ),
+                        "write_file" => string_arg(args, "content")
+                            .and_then(|content| files::write_file(&resolved, path, content, emit)),
+                        "edit_file" => string_arg(args, "old").and_then(|old| {
+                            string_arg(args, "new")
+                                .and_then(|new| files::edit_file(&resolved, path, old, new, emit))
+                        }),
+                        "list_dir" => files::list_dir(&resolved),
+                        "delete_file" => files::delete_file(
+                            &resolved,
+                            path,
+                            &sandbox.workspace,
+                            &sandbox.permissions.folders,
+                        ),
+                        _ => unreachable!(),
+                    };
+                    outcome.unwrap_or_else(|e| format!("ERROR: {e}"))
+                }
+            }
+        }
+    };
+    audited(sandbox, name, args, decision, &reason, started, result)
+}
+
+fn audited(
+    sandbox: &Sandbox,
+    name: &str,
+    args: &Value,
+    decision: &str,
+    reason: &str,
+    started: Instant,
+    result: String,
+) -> String {
+    if let Some(audit) = &sandbox.audit {
+        audit.record(json!({"event":"tool", "tool":name, "args":AuditLog::summarize_args(args),
+            "decision":decision, "reason":reason.chars().take(300).collect::<String>(),
+            "status":if result.starts_with("ERROR") {"error"} else {"ok"}, "ms":started.elapsed().as_millis()}));
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{events::Event, sandbox::Sandbox};
+    use std::fs;
+    use tempfile::tempdir;
+
+    fn env() -> (tempfile::TempDir, Sandbox) {
+        let tmp = tempdir().unwrap();
+        let ws = tmp.path().join("workspace");
+        fs::create_dir(&ws).unwrap();
+        let sb = Sandbox::new(ws.clone(), vec![ws], vec![], true, None, None).unwrap();
+        (tmp, sb)
+    }
+
+    #[tokio::test]
+    async fn file_roundtrip_and_events() {
+        let (_tmp, sb) = env();
+        let mut state = TurnState::default();
+        let mut events = Vec::new();
+        let mut emit = |event| events.push(event);
+        assert!(
+            dispatch(
+                "write_file",
+                &json!({"path":"a.py", "content":"x = 1\ny = 2\n"}),
+                &sb,
+                Some(&mut emit),
+                None,
+                10,
+                &mut state
+            )
+            .await
+            .contains("wrote")
+        );
+        assert!(matches!(events.last(), Some(Event::CodeEdit { .. })));
+        assert!(
+            dispatch(
+                "read_file",
+                &json!({"path":"a.py"}),
+                &sb,
+                None,
+                None,
+                10,
+                &mut state
+            )
+            .await
+            .contains("1: x = 1")
+        );
+        assert_eq!(
+            dispatch(
+                "edit_file",
+                &json!({"path":"a.py", "old":"y = 2", "new":"y = 3"}),
+                &sb,
+                None,
+                None,
+                10,
+                &mut state
+            )
+            .await,
+            "edited a.py"
+        );
+        assert!(
+            dispatch(
+                "edit_file",
+                &json!({"path":"a.py", "old":"missing", "new":"z"}),
+                &sb,
+                None,
+                None,
+                10,
+                &mut state
+            )
+            .await
+            .contains("not found")
+        );
+        dispatch(
+            "write_file",
+            &json!({"path":"dup.txt", "content":"dup\ndup\n"}),
+            &sb,
+            None,
+            None,
+            10,
+            &mut state,
+        )
+        .await;
+        assert!(
+            dispatch(
+                "edit_file",
+                &json!({"path":"dup.txt", "old":"dup", "new":"z"}),
+                &sb,
+                None,
+                None,
+                10,
+                &mut state
+            )
+            .await
+            .contains("matches 2")
+        );
+    }
+
+    #[tokio::test]
+    async fn bad_arguments_and_unknown_tools_never_panic() {
+        let (_tmp, sb) = env();
+        let mut state = TurnState::default();
+        assert!(
+            dispatch("read_file", &json!({}), &sb, None, None, 1, &mut state)
+                .await
+                .starts_with("ERROR")
+        );
+        assert!(
+            dispatch("nope", &json!({}), &sb, None, None, 1, &mut state)
+                .await
+                .contains("unknown tool")
+        );
+        assert!(
+            dispatch("set_permission", &json!({}), &sb, None, None, 1, &mut state)
+                .await
+                .contains("cannot change")
+        );
+    }
+
+    #[tokio::test]
+    async fn terminal_streams_and_times_out() {
+        let (_tmp, sb) = env();
+        let mut state = TurnState::default();
+        let mut events = Vec::new();
+        let mut emit = |event| events.push(event);
+        let out = dispatch(
+            "run_command",
+            &json!({"command":"Write-Output hello; (Get-Location).Path"}),
+            &sb,
+            Some(&mut emit),
+            None,
+            10,
+            &mut state,
+        )
+        .await;
+        assert!(out.contains("hello") && out.contains(sb.workspace.to_string_lossy().as_ref()));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::TerminalOutput { .. }))
+        );
+        assert!(
+            dispatch(
+                "run_command",
+                &json!({"command":"exit 3"}),
+                &sb,
+                None,
+                None,
+                10,
+                &mut state
+            )
+            .await
+            .contains("exit code 3")
+        );
+        let out = dispatch(
+            "run_command",
+            &json!({"command":"Start-Sleep 30"}),
+            &sb,
+            None,
+            None,
+            1,
+            &mut state,
+        )
+        .await;
+        assert!(out.contains("timed out"));
+    }
+
+    #[tokio::test]
+    async fn file_tools_refuse_escape_without_leaking_contents() {
+        let (tmp, sb) = env();
+        fs::write(tmp.path().join("secret.txt"), "TOP SECRET").unwrap();
+        let mut state = TurnState::default();
+        let out = dispatch(
+            "read_file",
+            &json!({"path":"../secret.txt"}),
+            &sb,
+            None,
+            None,
+            1,
+            &mut state,
+        )
+        .await;
+        assert!(out.starts_with("ERROR: blocked by sandbox"));
+        assert!(!out.contains("TOP SECRET"));
+        let out = dispatch(
+            "write_file",
+            &json!({"path":"../evil.txt", "content":"x"}),
+            &sb,
+            None,
+            None,
+            1,
+            &mut state,
+        )
+        .await;
+        assert!(out.starts_with("ERROR"));
+        assert!(!tmp.path().join("evil.txt").exists());
+    }
+}

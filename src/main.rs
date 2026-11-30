@@ -1,0 +1,192 @@
+use std::{
+    io::{self, Write},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use anyhow::Result;
+use clap::{Parser, ValueEnum};
+use forge::{
+    agent::run_agent, config::Config, events::Event, factory::build_sandbox, model::Ollama,
+};
+use serde_json::Value;
+
+const DIM: &str = "\x1b[2m";
+const RESET: &str = "\x1b[0m";
+const YELLOW: &str = "\x1b[33m";
+const RED: &str = "\x1b[31m";
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum Role {
+    Agent,
+    Coder,
+}
+
+impl Role {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Agent => "agent",
+            Self::Coder => "coder",
+        }
+    }
+}
+
+#[derive(Debug, Parser)]
+#[command(name = "forge", about = "Local tool-using AI agent")]
+struct Args {
+    #[arg(help = "Task to run; omit for interactive chat")]
+    task: Vec<String>,
+    #[arg(
+        long,
+        help = "Auto-approve asks for this session; hard denials and tainted turns still require a human"
+    )]
+    yes: bool,
+    #[arg(long, help = "Print effective permissions and exit")]
+    permissions: bool,
+    #[arg(long, value_enum, default_value_t = Role::Agent)]
+    role: Role,
+}
+
+struct Console {
+    in_text: bool,
+}
+
+impl Console {
+    fn emit(&mut self, event: Event) {
+        match event {
+            Event::ChatToken { text } => {
+                self.in_text = true;
+                print!("{text}");
+                let _ = io::stdout().flush();
+            }
+            event => {
+                if self.in_text {
+                    println!();
+                    self.in_text = false;
+                }
+                match event {
+                    Event::ToolCall { name, arguments } => {
+                        println!("{YELLOW}> {name}({}){RESET}", arguments)
+                    }
+                    Event::TerminalOutput { text } => print!("{DIM}  | {text}{RESET}"),
+                    Event::CodeEdit { diff, .. } => print!("{DIM}{diff}{RESET}"),
+                    Event::ToolResult { name, text } if name != "run_command" => {
+                        let first = text.lines().next().unwrap_or("");
+                        let color = if text.starts_with("ERROR") { RED } else { DIM };
+                        println!(
+                            "{color}  = {}{RESET}",
+                            first.chars().take(160).collect::<String>()
+                        );
+                    }
+                    Event::Error { message } => eprintln!("{RED}error: {message}{RESET}"),
+                    Event::StepLimit { .. } => eprintln!("{RED}step limit reached{RESET}"),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn confirm(command: &str, reason: &str) -> bool {
+    println!("{YELLOW}! needs your approval: {reason}\n  {command}{RESET}");
+    print!("  allow? [y/N] ");
+    let _ = io::stdout().flush();
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer).is_ok()
+        && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+async fn turn(
+    text: &str,
+    config: &Config,
+    sandbox: &forge::sandbox::Sandbox,
+    client: &Ollama,
+    history: &mut Vec<Value>,
+    role: Role,
+) {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let signal = cancelled.clone();
+    let watcher = tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            signal.store(true, Ordering::Relaxed);
+        }
+    });
+    let mut console = Console { in_text: false };
+    let mut emit = |event| console.emit(event);
+    let mut ask = confirm;
+    let _ = run_agent(
+        text,
+        &mut emit,
+        config,
+        sandbox,
+        client,
+        history,
+        Some(&mut ask),
+        Some(&cancelled),
+        role.as_str(),
+    )
+    .await;
+    watcher.abort();
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let args = Args::parse();
+    let config = Config::load(None)?;
+    let mut sandbox = build_sandbox(&config)?;
+    if args.yes {
+        sandbox.permissions.auto_approve = true;
+    }
+    if args.permissions {
+        println!("{}", sandbox.permissions.summary());
+        return Ok(());
+    }
+    let client = Ollama::new(&config)?;
+    let mut history = Vec::new();
+    println!(
+        "{DIM}model: {}  workspace: {}",
+        client.model_for(args.role.as_str()),
+        config.workspace_dir.display()
+    );
+    println!(
+        "auto-approve: {}  audit log: logs/audit-*.jsonl{RESET}",
+        if sandbox.permissions.auto_approve {
+            "ON"
+        } else {
+            "off"
+        }
+    );
+    if !args.task.is_empty() {
+        turn(
+            &args.task.join(" "),
+            &config,
+            &sandbox,
+            &client,
+            &mut history,
+            args.role,
+        )
+        .await;
+        return Ok(());
+    }
+    println!("Interactive mode. Empty line or Ctrl-D to quit.");
+    loop {
+        print!("\nyou> ");
+        io::stdout().flush()?;
+        let mut text = String::new();
+        if io::stdin().read_line(&mut text)? == 0 || text.trim().is_empty() {
+            break;
+        }
+        turn(
+            text.trim(),
+            &config,
+            &sandbox,
+            &client,
+            &mut history,
+            args.role,
+        )
+        .await;
+    }
+    Ok(())
+}

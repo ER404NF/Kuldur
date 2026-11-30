@@ -1,7 +1,19 @@
-# Forge setup (STUB - M0)
-# NOTE: this downloads several GB of models. Run manually when ready.
-# ollama pull huihui_ai/qwen3-abliterated:8b
-# ollama pull qwen2.5-coder:14b
-# ollama pull nomic-embed-text
-# python -m venv .venv ; .venv\Scripts\activate ; pip install -r requirements.txt
-Write-Host "Review this script before running. See ROADMAP.md (M0)."
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+
+Write-Host "Forge requires Rust, Ollama, and these local models:"
+Write-Host "  huihui_ai/qwen3-coder-abliterated:30b"
+Write-Host "  nomic-embed-text"
+Write-Host "Model downloads are intentionally manual: ollama pull <model>."
+
+Push-Location $root
+try {
+    & rustc --version
+    & cargo --version
+    & ollama --version
+    & cargo test
+    & cargo build --release
+}
+finally {
+    Pop-Location
+}

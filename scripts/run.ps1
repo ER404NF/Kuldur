@@ -1,3 +1,10 @@
-# Forge run script (STUB - M6)
-# TODO: activate venv, start backend, open the UI.
-Write-Host "Not implemented yet. See ROADMAP.md (M6)."
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Push-Location $root
+try {
+    & cargo run --release -- @args
+    exit $LASTEXITCODE
+}
+finally {
+    Pop-Location
+}
