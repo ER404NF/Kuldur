@@ -458,7 +458,7 @@ async fn dispatcher_fails_closed_and_audits_without_contents() {
         .await
         .contains("cannot change")
     );
-    let mut no = |_: &str, _: &str| false;
+    let mut no = |_: &str, _: &str, _: bool| false;
     assert!(
         dispatch(
             "run_command",
@@ -519,7 +519,7 @@ async fn delete_decline_missing_root_and_real_trash() {
     let mut f = fixture(false, "terminal: allow, git: allow");
     fs::write(f.root.join("workspace/keep.txt"), "x").unwrap();
     let mut state = TurnState::default();
-    let mut no = |_: &str, _: &str| false;
+    let mut no = |_: &str, _: &str, _: bool| false;
     assert!(
         dispatch(
             "delete_file",

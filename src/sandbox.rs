@@ -100,7 +100,7 @@ impl Verdict {
     }
 }
 
-pub type ConfirmFn<'a> = dyn FnMut(&str, &str) -> bool + 'a;
+pub type ConfirmFn<'a> = dyn FnMut(&str, &str, bool) -> bool + Send + 'a;
 
 #[derive(Debug)]
 pub struct Authorization {
@@ -441,7 +441,7 @@ impl Sandbox {
             Action::Confirm => match confirm.as_mut() {
                 None => Authorization { allowed: false, reason: format!("needs confirmation ({}) but no confirmation channel is available", verdict.reason), how: "no-confirmation-channel" },
                 Some(callback) => {
-                    if callback(describe, &verdict.reason) {
+                    if callback(describe, &verdict.reason, verdict.human) {
                         Authorization { allowed: true, reason: String::new(), how: "confirmed" }
                     } else {
                         state.declined = true;
@@ -574,10 +574,10 @@ mod tests {
         let (_tmp, sb) = sandbox();
         let mut state = TurnState::default();
         let verdict = sb.check_command("curl http://x", Some(&state));
-        let mut decline = |_: &str, _: &str| false;
+        let mut decline = |_: &str, _: &str, _: bool| false;
         let first = sb.authorize(&verdict, Some(&mut decline), "curl", &mut state);
         assert_eq!(first.how, "declined");
-        let mut accept = |_: &str, _: &str| true;
+        let mut accept = |_: &str, _: &str, _: bool| true;
         let second = sb.authorize(&verdict, Some(&mut accept), "curl", &mut state);
         assert_eq!(second.how, "blocked-after-decline");
     }

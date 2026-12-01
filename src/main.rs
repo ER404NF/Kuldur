@@ -47,6 +47,19 @@ struct Args {
     permissions: bool,
     #[arg(long, value_enum, default_value_t = Role::Agent)]
     role: Role,
+    #[arg(long, help = "Serve the local M2 web interface")]
+    serve: bool,
+    #[arg(
+        long,
+        default_value = "127.0.0.1:8765",
+        help = "Web bind address; non-loopback requires --allow-lan and FORGE_AUTH_TOKEN"
+    )]
+    bind: String,
+    #[arg(
+        long,
+        help = "Explicitly permit a non-loopback bind; requires FORGE_AUTH_TOKEN"
+    )]
+    allow_lan: bool,
 }
 
 struct Console {
@@ -89,8 +102,11 @@ impl Console {
     }
 }
 
-fn confirm(command: &str, reason: &str) -> bool {
+fn confirm(command: &str, reason: &str, human_required: bool) -> bool {
     println!("{YELLOW}! needs your approval: {reason}\n  {command}{RESET}");
+    if human_required {
+        println!("  human approval is required; auto-approve cannot answer this request");
+    }
     print!("  allow? [y/N] ");
     let _ = io::stdout().flush();
     let mut answer = String::new();
@@ -135,6 +151,9 @@ async fn turn(
 async fn main() -> Result<()> {
     let args = Args::parse();
     let config = Config::load(None)?;
+    if args.serve {
+        return forge::server::serve(config, &args.bind, args.allow_lan).await;
+    }
     let mut sandbox = build_sandbox(&config)?;
     if args.yes {
         sandbox.permissions.auto_approve = true;

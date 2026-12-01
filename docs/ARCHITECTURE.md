@@ -1,10 +1,10 @@
 # Architecture
 
 ```text
-Browser (M2)
+Browser
     │ HTTP + WebSocket
     ▼
-Rust / axum server (M2)
+Rust / axum server          src/server.rs
     │
     ├── agent loop            src/agent.rs
     ├── Ollama streaming      src/model.rs
@@ -19,12 +19,19 @@ Rust / axum server (M2)
     └── Skills (M5)           skills/
 ```
 
-The current entry point is the Rust CLI in `src/main.rs`. M2 will add axum without
-changing the agent, sandbox or tool interfaces.
+The Rust entry point in `src/main.rs` supports both the CLI and `--serve`. The axum
+adapter in `src/server.rs` reuses the same agent, sandbox and tool interfaces. It
+serves local static assets, brokers confirmations and keeps one active turn per
+WebSocket connection.
+
+The owner-only `/api/permissions` endpoint validates a canonical permissions document,
+waits for the agent-turn gate, replaces `config/permissions.yaml`, rebuilds the sandbox
+and audits the settings change. The endpoint is intentionally absent from every model
+tool schema.
 
 ## Events
 
-`src/events.rs` defines the serializable event enum already used by the CLI:
+`src/events.rs` defines the serializable event enum used by both CLI and browser:
 
 - `chat_token`
 - `terminal_output`
@@ -34,10 +41,12 @@ changing the agent, sandbox or tool interfaces.
 - `error`
 - `step_limit`
 - `done`
+- `confirm_request`
+- `research_step`
 
-M2 adds `confirm_request` and `research_step`. Confirmation requests must carry an
-ID, the action, the reason and whether a human is mandatory. Disconnecting the UI
-must fail closed.
+Confirmation requests carry an ID, action, reason and whether a human is mandatory.
+The server maps replies back to the synchronous sandbox gate. A decline, cancellation
+or UI disconnect fails closed.
 
 ## Agent flow
 
@@ -64,6 +73,11 @@ must fail closed.
 - Untrusted content taints the turn; auto-approve cannot authorize its writes or
   non-read-only commands.
 - Audit records never contain file bodies or edit text.
+- Permission saves cannot race an active turn; new turns clone the newly validated
+  sandbox only after the owner update completes.
+- Non-loopback serving requires `--allow-lan` plus `FORGE_AUTH_TOKEN`. Successful login
+  creates an HttpOnly, same-site session cookie, and WebSocket upgrades require it.
+- Browser origins must match the configured local origin or the request's own Host.
 - Terminal filtering is a guard rail. Strong isolation requires a restricted OS user
   or VM.
 
@@ -73,4 +87,7 @@ must fail closed.
   verified yet.
 - The discussion classifier is intentionally small and deterministic.
 - The 18 GB model cold-load can take several minutes and leaves very little free RAM.
+- Browser cancellation is cooperative and takes effect at the next model stream or
+  confirmation boundary.
+- LAN mode is authenticated but remains plain HTTP; use it only on a trusted network.
 - Web, memory and skills tools are not registered until their milestones are built.

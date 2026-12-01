@@ -11,6 +11,10 @@ use crate::{
 
 pub fn build_sandbox(config: &Config) -> Result<Sandbox> {
     let root = Path::new(ROOT);
+    build_sandbox_at(config, root)
+}
+
+pub fn build_sandbox_at(config: &Config, root: &Path) -> Result<Sandbox> {
     fs::create_dir_all(&config.workspace_dir)?;
     let permissions = Permissions::load(
         &root.join("config/permissions.yaml"),

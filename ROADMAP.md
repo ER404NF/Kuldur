@@ -43,14 +43,15 @@ M1.5 are Rust-only.
 
 ## M2 — UI and live work views
 
-- [ ] Add an axum server bound to `127.0.0.1`.
-- [ ] Add a typed WebSocket event protocol and cancellation.
-- [ ] Build the chat pane and terminal/code/research tabs from `frontend/`.
-- [ ] Render streamed terminal output and file diffs.
-- [ ] Add approval dialogs with request IDs, reasons and `human_required`.
-- [ ] Add a user-only permissions editor outside the agent tool surface.
-- [ ] Vendor frontend dependencies locally; do not require a CDN.
-- [ ] Add a login token and origin checks before any LAN exposure.
+- [x] Add an axum server bound to `127.0.0.1`.
+- [x] Add a typed WebSocket event protocol and cooperative cancellation.
+- [x] Build the chat pane and terminal/code/research tabs from `frontend/`.
+- [x] Render streamed terminal output and file diffs.
+- [x] Add approval dialogs with request IDs, reasons and `human_required`.
+- [x] Add a user-only permissions editor outside the agent tool surface.
+- [x] Keep all frontend assets local; do not require a CDN.
+- [x] Restrict browser origins and require explicit opt-in plus token login before LAN
+      exposure.
 
 Deliverable: chat with Forge and watch its work live.
 

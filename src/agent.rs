@@ -414,7 +414,7 @@ mod tests {
         let mut emit = |e| events.push(e);
         let mut history = Vec::new();
         let mut asked = 0;
-        let mut confirm = |_: &str, _: &str| {
+        let mut confirm = |_: &str, _: &str, _: bool| {
             asked += 1;
             false
         };
@@ -518,7 +518,7 @@ mod tests {
         let mut history = Vec::new();
         let mut emit = |_| {};
         let mut asked = 0;
-        let mut confirm = |_: &str, _: &str| {
+        let mut confirm = |_: &str, _: &str, _: bool| {
             asked += 1;
             false
         };
@@ -585,7 +585,7 @@ mod tests {
         let mut history = Vec::new();
         let mut emit = |_| {};
         let mut reasons = Vec::new();
-        let mut confirm = |_: &str, reason: &str| {
+        let mut confirm = |_: &str, reason: &str, _: bool| {
             reasons.push(reason.to_string());
             true
         };

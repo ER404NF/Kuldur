@@ -10,7 +10,9 @@ Ollama server.
 - M0: local model selection and benchmarks — complete.
 - M1: Rust CLI agent, Ollama streaming, files and terminal — complete.
 - M1.5: permissions, audit, tamper protection, decline block and taint — complete.
-- M2–M5: UI, web research, Brain and approved skills — not implemented yet.
+- M2: local axum/WebSocket workbench, owner permissions editor and authenticated LAN
+  opt-in — complete.
+- M3–M5: web research, Brain and approved skills — not implemented yet.
 
 The selected model is `huihui_ai/qwen3-coder-abliterated:30b`, an 18 GB MoE model
 with roughly 3B active parameters. It measured about 7–9 tokens/second on the target
@@ -36,6 +38,9 @@ cargo build --release
 # Interactive chat
 .\target\release\forge.exe
 
+# Local browser workbench (http://127.0.0.1:8765)
+.\target\release\forge.exe --serve
+
 # Inspect effective permissions
 .\target\release\forge.exe --permissions
 
@@ -46,11 +51,25 @@ cargo build --release
 
 `scripts/run.ps1` is a convenient build-and-run wrapper.
 
+The web server defaults to loopback and checks browser origins. Forge will not listen
+on the LAN unless both `--allow-lan` and a 16+ character environment token are provided:
+
+```powershell
+$env:FORGE_AUTH_TOKEN = Read-Host "Forge LAN token (16+ characters)" -MaskInput
+.\target\release\forge.exe --serve --bind 0.0.0.0:8765 --allow-lan
+```
+
+Use LAN mode only on a trusted network: the M2 server uses HTTP, not TLS. The token is
+submitted once to create an HttpOnly, same-site browser session and is never placed in
+the URL or command-line arguments.
+
 ## Permissions
 
 Copy `config/permissions.example.yaml` to `config/permissions.yaml` and edit it
-yourself. Without a personal file, safe defaults grant the workspace, Brain vault,
-and skills folder read/write access while deletes require confirmation.
+yourself, or use **Permissions** in the local workbench. The owner endpoint validates
+and hot-reloads the file but is not registered as an agent tool. Without a personal
+file, safe defaults grant the workspace, Brain vault, and skills folder read/write
+access while deletes require confirmation.
 
 The agent cannot modify:
 

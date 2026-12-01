@@ -3,28 +3,208 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Forge</title>
+  <meta name="description" content="Forge local AI agent workbench" />
+  <title>Forge — Local agent workbench</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- STUB - M2. Left: chat. Right: live work panels (terminal / code / research). -->
   <div id="app">
-    <section id="chat">
-      <header>Forge</header>
-      <div id="messages"></div>
-      <form id="composer"><input id="input" placeholder="Ask Forge..." autocomplete="off" /></form>
+    <section id="chat" aria-label="Chat with Forge">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">F</span>
+          <div>
+            <h1>Forge</h1>
+            <p>Local agent workbench</p>
+          </div>
+        </div>
+        <div class="top-actions">
+          <button id="open-permissions" class="ghost-button" type="button">Permissions</button>
+          <div id="connection" class="connection" data-state="connecting">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="connection-label">Connecting</span>
+          </div>
+        </div>
+      </header>
+
+      <main id="messages" aria-live="polite" aria-label="Conversation">
+        <section id="welcome" class="welcome-card">
+          <p class="eyebrow">PRIVATE BY DEFAULT</p>
+          <h2>Think together. Act locally.</h2>
+          <p>Forge can discuss ideas or work inside the folders you have explicitly allowed. Every action is visible and audited.</p>
+          <div class="suggestions" aria-label="Example prompts">
+            <button type="button" data-prompt="Give me three objections to my product idea.">Discuss an idea</button>
+            <button type="button" data-prompt="Inspect the workspace and summarize what is there.">Inspect workspace</button>
+            <button type="button" data-prompt="Create a small hello.py script and run it.">Create and run</button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="composer-wrap">
+        <div id="run-state" class="run-state" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Forge is working</span>
+          <button id="cancel" type="button">Cancel</button>
+        </div>
+        <form id="composer">
+          <label class="sr-only" for="input">Message Forge</label>
+          <textarea id="input" rows="1" maxlength="20000" placeholder="Ask a question or describe a task…" autocomplete="off"></textarea>
+          <button id="send" type="submit" aria-label="Send message">
+            <span>Send</span>
+            <span aria-hidden="true">↗</span>
+          </button>
+        </form>
+        <p class="composer-note">Enter to send · Shift+Enter for a new line · Actions obey your permissions</p>
+      </footer>
     </section>
-    <section id="work">
-      <nav id="tabs">
-        <button data-tab="terminal" class="active">Terminal</button>
-        <button data-tab="code">Code</button>
-        <button data-tab="research">Research</button>
+
+    <section id="work" aria-label="Live work">
+      <header class="work-header">
+        <div>
+          <p class="eyebrow">LIVE WORK</p>
+          <h2>Activity</h2>
+        </div>
+        <button id="clear-work" type="button">Clear</button>
+      </header>
+      <nav id="tabs" role="tablist" aria-label="Work views">
+        <button id="tab-terminal" role="tab" aria-selected="true" aria-controls="panel-terminal" data-tab="terminal" class="active">
+          Terminal <span id="terminal-count" class="count">0</span>
+        </button>
+        <button id="tab-code" role="tab" aria-selected="false" aria-controls="panel-code" data-tab="code">
+          Code <span id="code-count" class="count">0</span>
+        </button>
+        <button id="tab-research" role="tab" aria-selected="false" aria-controls="panel-research" data-tab="research">
+          Research <span id="research-count" class="count">0</span>
+        </button>
       </nav>
-      <div id="panel-terminal" class="panel active"></div>
-      <div id="panel-code" class="panel"></div>
-      <div id="panel-research" class="panel"></div>
+      <div id="panel-terminal" class="panel active" role="tabpanel" aria-labelledby="tab-terminal">
+        <div class="empty-state">
+          <span class="empty-icon">›_</span>
+          <h3>Terminal output appears here</h3>
+          <p>Commands stream line by line while Forge works.</p>
+        </div>
+        <pre id="terminal-output"></pre>
+      </div>
+      <div id="panel-code" class="panel" role="tabpanel" aria-labelledby="tab-code" hidden>
+        <div class="empty-state">
+          <span class="empty-icon">±</span>
+          <h3>File changes appear here</h3>
+          <p>Every write and edit includes a reviewable diff.</p>
+        </div>
+        <div id="code-output"></div>
+      </div>
+      <div id="panel-research" class="panel" role="tabpanel" aria-labelledby="tab-research" hidden>
+        <div class="empty-state">
+          <span class="empty-icon">◎</span>
+          <h3>Research arrives in M3</h3>
+          <p>Each search and opened page will be shown step by step.</p>
+        </div>
+        <div id="research-output"></div>
+      </div>
     </section>
   </div>
+
+  <dialog id="confirmation">
+    <form method="dialog" class="confirm-card">
+      <div class="confirm-icon" aria-hidden="true">!</div>
+      <div>
+        <p id="confirm-label" class="eyebrow">APPROVAL REQUIRED</p>
+        <h2>Allow this action?</h2>
+      </div>
+      <p id="confirm-reason" class="confirm-reason"></p>
+      <pre id="confirm-action"></pre>
+      <p id="human-required" class="human-required" hidden>This request requires a person. Auto-approve cannot answer it.</p>
+      <div class="confirm-actions">
+        <button id="decline" value="decline" type="submit">Decline</button>
+        <button id="approve" value="approve" type="submit">Allow once</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="login-dialog" data-modal="fixed">
+    <form id="login-form" class="login-card">
+      <div class="confirm-icon" aria-hidden="true">F</div>
+      <div>
+        <p class="eyebrow">PRIVATE ACCESS</p>
+        <h2>Unlock Forge</h2>
+      </div>
+      <p class="dialog-copy">This Forge server is available on the local network. Enter its access token to continue.</p>
+      <label class="field-label" for="login-token">Access token</label>
+      <input id="login-token" name="token" type="password" minlength="16" autocomplete="current-password" required />
+      <p id="login-error" class="form-error" role="alert" hidden></p>
+      <button class="primary-button" type="submit">Unlock</button>
+    </form>
+  </dialog>
+
+  <dialog id="permissions-dialog">
+    <form id="permissions-form" class="settings-card">
+      <header class="settings-header">
+        <div>
+          <p class="eyebrow">OWNER CONTROLS</p>
+          <h2>Agent permissions</h2>
+          <p>These settings are never exposed as agent tools.</p>
+        </div>
+        <button id="close-permissions" class="icon-button" type="button" aria-label="Close permissions">×</button>
+      </header>
+
+      <div id="permissions-loading" class="settings-loading">Loading effective permissions…</div>
+      <div id="permissions-content" hidden>
+        <section class="settings-section">
+          <div>
+            <h3>Automatic approvals</h3>
+            <p>Automatically allow ordinary “ask” actions. Tainted turns and hard denials still require a person.</p>
+          </div>
+          <label class="switch">
+            <input id="auto-approve" type="checkbox" />
+            <span aria-hidden="true"></span>
+            <b>Auto-approve</b>
+          </label>
+        </section>
+
+        <section class="settings-section vertical">
+          <div>
+            <h3>Capability levels</h3>
+            <p>Off denies, Ask opens an approval dialog, and Allow runs without asking.</p>
+          </div>
+          <div id="area-permissions" class="area-grid"></div>
+        </section>
+
+        <section class="settings-section vertical">
+          <div class="section-title-row">
+            <div>
+              <h3>Folder access</h3>
+              <p>Rules may use absolute paths or paths relative to the Forge project.</p>
+            </div>
+            <button id="add-folder" class="ghost-button" type="button">Add folder</button>
+          </div>
+          <div id="folder-permissions" class="folder-list"></div>
+        </section>
+      </div>
+
+      <footer class="settings-footer">
+        <p id="permissions-status" role="status"></p>
+        <button id="cancel-permissions" class="ghost-button" type="button">Cancel</button>
+        <button id="save-permissions" class="primary-button" type="submit" disabled>Save permissions</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <template id="message-template">
+    <article class="message">
+      <div class="message-meta"></div>
+      <div class="message-body"></div>
+    </article>
+  </template>
+  <template id="folder-template">
+    <article class="folder-rule">
+      <label class="folder-path">
+        <span>Folder path</span>
+        <input type="text" maxlength="4096" required />
+      </label>
+      <div class="folder-levels"></div>
+      <button class="remove-folder" type="button" aria-label="Remove folder rule">Remove</button>
+    </article>
+  </template>
   <script src="app.js"></script>
 </body>
 </html>
