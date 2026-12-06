@@ -41,3 +41,6 @@ config/permissions.yaml
 
 # Local editor/project metadata
 /.serena/
+
+# Forge-controlled browser profile (own cookies/history)
+/data/

@@ -57,13 +57,25 @@ Deliverable: chat with Forge and watch its work live.
 
 ## M3 — Web research
 
-- [ ] Wrap OpenCLI using argument arrays rather than shell-built commands.
-- [ ] Enforce web and download permissions independently.
-- [ ] Emit every search/open/read operation as a `research_step`.
-- [ ] Mark fetched content untrusted before it reaches the model context.
-- [ ] Test hostile pages that request commands, writes or permission changes.
+Decisions (2026-12-06): Forge drives its own visible Chrome/Edge window over the
+DevTools protocol (no OpenCLI). It uses a separate profile with none of the owner's
+logins. The owner can take over at any time. Forge runs one job at a time (the 30B
+model uses nearly all RAM); there are no background jobs, no spoken replies and no
+always-on listening.
 
-Deliverable: safe, step-by-step local web research.
+- [x] Launch a dedicated browser window with its own profile; tools to open/close tabs,
+      navigate, read page text, click and type (screenshots not yet implemented).
+- [x] "Take over" button: pauses the agent, and the agent re-reads the page on resume.
+- [x] Enforce web permission (off/ask/allow); downloads are always denied in M3.
+- [x] Emit every search/open/read/click operation as a `research_step`.
+- [x] Mark fetched content untrusted before it reaches the model context; any form
+      submit, login or download waits for the owner.
+- [x] Test hostile pages that request commands, writes or permission changes.
+- [ ] Save findings: works today through write_file into allowed folders; a dedicated note tool comes with M4.
+- [ ] Voice dictation: record in the workbench, transcribe locally (Whisper) into the
+      message box for review; audio never leaves the machine. Measure RAM first.
+
+Deliverable: safe, step-by-step local web research, with dictation.
 
 ## M4 — Brain
 

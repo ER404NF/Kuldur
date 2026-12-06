@@ -393,6 +393,18 @@
   });
   elements.input.addEventListener("input", resizeInput);
 
+  const takeover = document.querySelector("#takeover");
+  const takeoverNote = document.querySelector("#takeover-note");
+  takeover.addEventListener("click", () => {
+    const on = takeover.getAttribute("aria-pressed") !== "true";
+    takeover.setAttribute("aria-pressed", String(on));
+    takeover.textContent = on ? "Give control back to Forge" : "Take over browser";
+    takeoverNote.textContent = on
+      ? "You are in control. Forge is paused and will re-read the page before acting."
+      : "Forge is driving its own browser window.";
+    send({ type: "takeover", on });
+  });
+
   elements.cancel.addEventListener("click", () => {
     state.cancelling = true;
     send({ type: "cancel" });

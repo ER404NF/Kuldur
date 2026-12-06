@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod browser;
 pub mod config;
 pub mod events;
 pub mod factory;

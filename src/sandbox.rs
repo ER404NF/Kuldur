@@ -422,6 +422,23 @@ impl Sandbox {
         None
     }
 
+    /// Decision for a browser action under the owner's `web` area level.
+    /// `human` marks actions that could submit or change something: those always
+    /// need the owner, even when the area is `allow` or auto-approve is on.
+    pub fn web_verdict(&self, human: bool, what: &str) -> Verdict {
+        match self.permissions.web {
+            Level::Off => Verdict::deny("web access is turned off in the owner's permissions"),
+            Level::Ask if human => Verdict::human(what),
+            Level::Ask => Verdict::confirm(what),
+            Level::Allow if human => Verdict::human(what),
+            Level::Allow => Verdict::allow(),
+        }
+    }
+
+    pub fn web_verdict_denied(&self, reason: &str) -> Verdict {
+        Verdict::deny(reason)
+    }
+
     pub fn authorize(
         &self,
         verdict: &Verdict,

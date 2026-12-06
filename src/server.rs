@@ -243,6 +243,10 @@ enum ClientMessage {
         role: String,
     },
     Cancel,
+    /// Owner takes over (true) or returns (false) control of Forge's browser window.
+    Takeover {
+        on: bool,
+    },
     ConfirmResponse {
         id: String,
         approved: bool,
@@ -602,6 +606,7 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                 }
                 broker.reject_pending();
             }
+            ClientMessage::Takeover { on } => crate::browser::set_takeover(on),
             ClientMessage::ConfirmResponse { id, approved } => broker.respond(&id, approved),
         }
     }
