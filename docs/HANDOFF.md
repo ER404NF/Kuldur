@@ -1,7 +1,7 @@
 # Forge handoff
 
-Current as of 2026-12-01. M1 and M1.5 are fully Rust and committed at `9c56ba9`.
-M2 is implemented and awaiting its own commit.
+Current as of 2026-12-06. M1 and M1.5 are fully Rust (`9c56ba9`). M2 is committed
+(`2eb4cd4`). M3 (web research) is the next milestone and has not been started.
 
 ## What exists
 
@@ -34,7 +34,8 @@ cargo build --release
 .\target\release\forge.exe --permissions
 ```
 
-The Rust suite currently passes 37 unit tests and 10 parity tests. It covers the old
+Re-verified 2026-12-06 on Rust 1.100.1: tests, Clippy (`-D warnings`) and the release
+build all pass. The suite has 38 unit tests and 10 parity tests. It covers the old
 parameterized Python scenarios through unit tests and `tests/rust_parity.rs`. The last
 Python reference run passed all 143 tests immediately before the Python source was
 removed.
@@ -63,9 +64,11 @@ Live checks completed on Windows:
 
 ## Working tree
 
-The verified Rust cutover is committed at `9c56ba9`. The completed M2 implementation
-is currently uncommitted. `.serena/`, `target/`, logs, personal permissions and
-workspace scratch content are ignored. Inspect `git status` before any future commit.
+Everything is committed. `.serena/`, `target/`, logs, personal permissions and
+workspace scratch content are ignored. There is no git remote yet, so the only copy
+is on this laptop. Audit logs are now `logs/audit-YYYYMMDD.jsonl` with ISO-8601 UTC
+`ts` values. The discussion router also offers tools when a question is followed by
+an imperative sentence ("Why does my test fail? Run it and see.").
 
 ## Next milestone
 

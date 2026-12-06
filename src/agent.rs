@@ -56,6 +56,14 @@ pub fn should_offer_tools(user_message: &str) -> bool {
     if explicit_action.is_match(text) {
         return true;
     }
+    // Mixed messages: a question or opinion followed by an imperative sentence
+    // ("Why does my test fail? Run it and see.").
+    let later_command = Regex::new(
+        r"(?i)(?:[.!?;\n]\s*|\b(?:then|and then|and)\s+)(?:please\s+)?(?:run|execute|create|make|build|implement|edit|fix|delete|remove|rename|install|download|save|commit|open|read|list|inspect|search|research)\b",
+    ).unwrap();
+    if later_command.is_match(text) {
+        return true;
+    }
     let discussion = Regex::new(
         r"(?i)\b(?:brainstorm|ideas?|opinion|objections?|explain|compare|discuss|differentiate|pros? and cons?|what do you think)\b|^(?:who|what|why|how|when|where|should|would|could|tell me|give me)\b",
     ).unwrap();
@@ -353,6 +361,11 @@ mod tests {
             "Please inspect the project and list its files"
         ));
         assert!(should_offer_tools("Run the tests"));
+        assert!(should_offer_tools("Why does my test fail? Run it and see."));
+        assert!(should_offer_tools("Explain this error, then fix it"));
+        assert!(!should_offer_tools(
+            "Compare Rust and Go. Give me pros and cons."
+        ));
     }
 
     #[tokio::test]
