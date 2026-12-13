@@ -6,7 +6,7 @@ use std::{
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use crate::ROOT;
+use crate::runtime_root;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -98,7 +98,7 @@ fn env_bool(key: &str, fallback: bool) -> bool {
 
 impl Config {
     pub fn load(path: Option<&Path>) -> Result<Self> {
-        let root = Path::new(ROOT);
+        let root = runtime_root();
         let selected = path.map(PathBuf::from).unwrap_or_else(|| {
             let user = root.join("config/config.yaml");
             if user.exists() {
@@ -107,7 +107,7 @@ impl Config {
                 root.join("config/config.example.yaml")
             }
         });
-        Self::load_from(&selected, root)
+        Self::load_from(&selected, &root)
     }
 
     pub fn load_from(path: &Path, root: &Path) -> Result<Self> {

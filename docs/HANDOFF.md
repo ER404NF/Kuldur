@@ -16,6 +16,7 @@ Current as of 2026-12-13. M1, M1.5, M2 and the M3 browser are committed
 - `src/store.rs`: projects and saved chats as JSON under `data/`.
 - `src/system.rs`: RAM, VRAM, disk and loaded-model readings.
 - `src/voice.rs`: dictation through a local `whisper-cli`.
+- `src/updater.rs`: GitHub Release checks, SHA-256 verification and self-restart.
 - `frontend/`: dependency-free workbench (sidebar, chat, activity panel, settings).
 
 Saved chats keep both the visible transcript and the model history, so reopening a
@@ -51,6 +52,17 @@ cargo clippy --all-targets --all-features -- -D warnings
 $env:CARGO_BUILD_JOBS = "1" # the Windows dependency graph can exhaust 16 GB in parallel
 cargo build --release
 ```
+
+## Publishing
+
+1. Change the package version in `Cargo.toml` and update `Cargo.lock`.
+2. Push `main`. If that version has no GitHub Release, `.github/workflows/release.yml`
+   builds four native targets and publishes installers, portable archives and checksums.
+3. `.github/workflows/pages.yml` publishes `site/`; its table loads all non-prerelease
+   versions from GitHub Releases.
+
+The updater repository is embedded by CI from `github.repository`. A local build needs
+`FORGE_UPDATE_REPOSITORY=owner/repository` at runtime to check the same channel.
 
 ## Not verified yet
 

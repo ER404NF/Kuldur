@@ -28,6 +28,7 @@
       </div>
 
       <button id="usage" class="usage" type="button" title="Open usage details"></button>
+      <button id="update-notice" class="side-item update-notice" type="button" hidden><span class="side-glyph">↑</span><span id="update-notice-label">Update available</span></button>
       <button id="open-settings" class="side-item" type="button"><span class="side-glyph">⚙</span>Settings</button>
       <div id="connection" class="connection" data-state="connecting">
         <span class="status-dot" aria-hidden="true"></span><span id="connection-label">Connecting</span>
@@ -105,6 +106,7 @@
         <button type="button" data-page="permissions">Permissions</button>
         <button type="button" data-page="usage">Usage</button>
         <button type="button" data-page="model">Model and voice</button>
+        <button type="button" data-page="updates">Updates</button>
       </nav>
       <div class="settings-body">
         <button id="close-settings" class="icon close" type="button" aria-label="Close settings">×</button>
@@ -150,6 +152,20 @@
           <h3>Model and voice</h3>
           <dl id="model-info"></dl>
           <p class="note">Change these in config/config.yaml and restart Forge.</p>
+        </section>
+
+        <section data-view="updates" hidden>
+          <h3>Updates</h3>
+          <p id="update-status" class="note">Checking for updates…</p>
+          <div class="update-card">
+            <dl id="update-info"></dl>
+            <div class="actions">
+              <a id="download-page" class="ghost link-button" href="#" target="_blank" rel="noopener">All downloads</a>
+              <span class="grow"></span>
+              <button id="check-update" class="ghost" type="button">Check again</button>
+              <button id="install-update" class="primary-button" type="button" hidden>Update and restart</button>
+            </div>
+          </div>
         </section>
       </div>
     </div>

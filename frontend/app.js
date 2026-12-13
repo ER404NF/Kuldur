@@ -34,6 +34,7 @@
     permissions: null,
     recorder: null,
     editingProject: null,
+    update: null,
   };
 
   // ------------------------------------------------------------ helpers
@@ -415,7 +416,7 @@
       state.info = await api("/api/info");
       $("#model-name").textContent = state.info.model.split("/").pop();
       $("#model-name").title = state.info.model;
-      await Promise.all([refreshLibrary(), refreshUsage(), refreshMode()]);
+      await Promise.all([refreshLibrary(), refreshUsage(), refreshMode(), checkUpdate(true)]);
     } catch (error) {
       setConnection("error", "Server unavailable");
       retry();
@@ -730,6 +731,43 @@
 
   // ------------------------------------------------------------ settings
 
+  async function checkUpdate(quiet = false) {
+    const status = $("#update-status");
+    if (!quiet) status.textContent = "Checking for updates…";
+    try {
+      const update = await api("/api/update");
+      state.update = update;
+      $("#update-info").replaceChildren(
+        el("dt", "", "Installed"), el("dd", "", `Version ${update.current}`),
+        el("dt", "", "Latest"), el("dd", "", `Version ${update.latest}`),
+        el("dt", "", "Platform"), el("dd", "", update.asset_name || "Not supported"),
+      );
+      $("#download-page").href = update.downloads_url;
+      $("#install-update").hidden = !update.available;
+      $("#update-notice").hidden = !update.available;
+      $("#update-notice-label").textContent = update.available ? `Update ${update.latest}` : "Up to date";
+      status.textContent = update.available ? `Forge ${update.latest} is ready.` : "Forge is up to date.";
+    } catch (error) {
+      if (!quiet) status.textContent = error.message;
+    }
+  }
+
+  const installUpdate = guard(async () => {
+    const button = $("#install-update");
+    button.disabled = true;
+    button.textContent = "Downloading…";
+    $("#update-status").textContent = "Downloading and verifying the update…";
+    try {
+      await api("/api/update", { method: "POST" });
+      $("#update-status").textContent = "Update verified. Restarting Forge…";
+      button.textContent = "Restarting…";
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = "Update and restart";
+      throw error;
+    }
+  });
+
   const openSettings = guard(async (page = "general") => {
     $$("[data-view]").forEach((view) => (view.hidden = view.dataset.view !== page));
     $$("[data-page]").forEach((button) => button.classList.toggle("active", button.dataset.page === page));
@@ -738,6 +776,7 @@
       permissionsStatus("");
       renderPermissions(await api("/api/permissions"));
     } else if (page === "usage") await refreshUsage();
+    else if (page === "updates") await checkUpdate();
     else if (page === "model") {
       state.info = await api("/api/info");
       const rows = [
@@ -889,10 +928,13 @@
 
   $("#open-settings").addEventListener("click", () => openSettings("general"));
   $("#usage").addEventListener("click", () => openSettings("usage"));
+  $("#update-notice").addEventListener("click", () => openSettings("updates"));
   $("#close-settings").addEventListener("click", () => $("#settings").close());
   $$("[data-page]").forEach((button) => button.addEventListener("click", () => openSettings(button.dataset.page)));
   $("#add-folder").addEventListener("click", () => addFolder());
   $("#permissions-form").addEventListener("submit", savePermissions);
+  $("#check-update").addEventListener("click", () => checkUpdate());
+  $("#install-update").addEventListener("click", installUpdate);
 
   const takeover = $("#takeover");
   takeover.addEventListener("click", () => {

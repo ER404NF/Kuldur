@@ -817,6 +817,12 @@ mod tests {
         unsafe {
             std::env::set_var("FORGE_BROWSER_PROFILE", tmp.path().join("profile"));
             std::env::set_var("FORGE_BROWSER_HEADLESS", "1");
+            if cfg!(windows) {
+                let chrome = Path::new(r"C:\Program Files\Google\Chrome\Application\chrome.exe");
+                if chrome.is_file() {
+                    std::env::set_var("FORGE_BROWSER", chrome);
+                }
+            }
         }
         allow_local_for_tests();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

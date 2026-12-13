@@ -12,6 +12,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use axum::{
+    body::Body,
     Json, Router,
     extract::{
         DefaultBodyLimit, State, WebSocketUpgrade,
@@ -19,7 +20,7 @@ use axum::{
     },
     http::{
         HeaderMap, StatusCode,
-        header::{COOKIE, HOST, ORIGIN, SET_COOKIE},
+        header::{CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE},
     },
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -28,12 +29,12 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use rust_embed::RustEmbed;
 use tokio::{net::TcpListener, sync::mpsc, task::JoinHandle};
-use tower_http::{services::ServeDir, trace::TraceLayer};
+use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
 use crate::{
-    ROOT,
     agent::run_agent,
     config::Config,
     events::Event,
@@ -42,9 +43,30 @@ use crate::{
     permissions::Level,
     sandbox::Sandbox,
     store::{Chat, Entry, Store},
+    runtime_root,
 };
 
 mod api;
+
+#[derive(RustEmbed)]
+#[folder = "frontend/"]
+struct Frontend;
+
+async fn embedded_frontend(uri: axum::http::Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    let Some(file) = Frontend::get(path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let content_type = match Path::new(path).extension().and_then(|value| value.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        _ => "application/octet-stream",
+    };
+    ([(CONTENT_TYPE, content_type)], Body::from(file.data)).into_response()
+}
 
 const SESSION_COOKIE: &str = "forge_session";
 
@@ -344,6 +366,7 @@ impl ConfirmationBroker {
 }
 
 pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
+    let _ = frontend;
     Router::new()
         .route("/api/health", get(health))
         .route("/api/auth", get(auth_status))
@@ -355,6 +378,7 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
         .route("/api/library", get(api::library))
         .route("/api/info", get(api::info))
         .route("/api/usage", get(api::usage))
+        .route("/api/update", get(api::check_update).post(api::install_update))
         .route("/api/chats", post(api::create_chat))
         .route(
             "/api/chats/{id}",
@@ -372,7 +396,7 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
             post(api::transcribe).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
         )
         .route("/ws", get(websocket_upgrade))
-        .fallback_service(ServeDir::new(frontend).append_index_html_on_directories(true))
+        .fallback(embedded_frontend)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
@@ -768,7 +792,7 @@ pub async fn serve(config: Config, bind: &str, allow_lan: bool) -> Result<()> {
         .await
         .with_context(|| format!("cannot bind {address}"))?;
     let actual = listener.local_addr()?;
-    let root = PathBuf::from(ROOT);
+    let root = runtime_root();
     let state = AppState::new(config, actual, root.clone(), auth)?;
     let frontend = root.join("frontend");
     println!("Forge web UI: http://{actual}");
@@ -874,7 +898,7 @@ mod tests {
             root: Arc::new(root),
             auth,
         };
-        let app = router(state, PathBuf::from(ROOT).join("frontend"));
+        let app = router(state, PathBuf::from(crate::ROOT).join("frontend"));
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
@@ -994,6 +1018,27 @@ mod tests {
             )
         );
         assert!(matches!(events.last(), Some(Event::Done { reason }) if reason == "complete"));
+        server.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn release_binary_serves_embedded_workbench() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let (address, server) = start_test_server(workspace, vec![]).await;
+        let response = reqwest::get(format!("http://{address}/"))
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        assert_eq!(
+            response.headers().get(CONTENT_TYPE).unwrap(),
+            "text/html; charset=utf-8"
+        );
+        let body = response.text().await.unwrap();
+        assert!(body.contains("<title>Forge</title>"));
+        assert!(body.contains("data-page=\"updates\""));
         server.abort();
     }
 

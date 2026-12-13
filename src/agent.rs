@@ -385,6 +385,11 @@ mod tests {
         let ws = tmp.path().join("workspace");
         fs::create_dir(&ws).unwrap();
         let sb = Sandbox::new(ws.clone(), vec![ws.clone()], vec![], true, None, None).unwrap();
+        let echo = if cfg!(windows) {
+            "Write-Output hi"
+        } else {
+            "printf hi"
+        };
         let client = FakeClient::new(vec![
             calls(vec![ToolCall {
                 name: "write_file".into(),
@@ -392,7 +397,7 @@ mod tests {
             }]),
             calls(vec![ToolCall {
                 name: "run_command".into(),
-                arguments: json!({"command":"python h.py"}),
+                arguments: json!({"command":echo}),
             }]),
             response("Done: printed hi."),
         ]);

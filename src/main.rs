@@ -1,5 +1,6 @@
 use std::{
     io::{self, Write},
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -60,6 +61,14 @@ struct Args {
         help = "Explicitly permit a non-loopback bind; requires FORGE_AUTH_TOKEN"
     )]
     allow_lan: bool,
+    #[arg(long, requires = "serve", help = "Open the workbench in the default browser")]
+    open: bool,
+    #[arg(long, hide = true)]
+    finish_update: Option<PathBuf>,
+    #[arg(long, hide = true, requires = "finish_update")]
+    wait_pid: Option<u32>,
+    #[arg(long, hide = true, requires = "finish_update")]
+    restart_file: Option<PathBuf>,
 }
 
 struct Console {
@@ -150,8 +159,35 @@ async fn turn(
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    if let Some(target) = &args.finish_update {
+        return forge::updater::finish_update(
+            target,
+            args.wait_pid.unwrap_or_default(),
+            args.restart_file
+                .as_deref()
+                .ok_or_else(|| anyhow::anyhow!("restart file is required"))?,
+        );
+    }
     let config = Config::load(None)?;
     if args.serve {
+        if args.open {
+            let bind = args.bind.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(650)).await;
+                let host = bind
+                    .replace("0.0.0.0", "127.0.0.1")
+                    .replace("[::]", "[::1]");
+                let url = format!("http://{host}");
+                #[cfg(windows)]
+                let _ = std::process::Command::new("cmd")
+                    .args(["/C", "start", "", &url])
+                    .spawn();
+                #[cfg(target_os = "macos")]
+                let _ = std::process::Command::new("open").arg(&url).spawn();
+                #[cfg(all(unix, not(target_os = "macos")))]
+                let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+            });
+        }
         return forge::server::serve(config, &args.bind, args.allow_lan).await;
     }
     let mut sandbox = build_sandbox(&config)?;

@@ -1,0 +1,156 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "frontend/**"
+      - "config/**"
+      - "packaging/**"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  FORGE_UPDATE_REPOSITORY: ${{ github.repository }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: echo "value=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+      - id: release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          if gh release view "v${{ steps.version.outputs.value }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - run: cargo test --all-targets
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+
+  windows:
+    needs: [prepare, test]
+    env: { VERSION: "${{ needs.prepare.outputs.version }}" }
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        shell: pwsh
+        run: |
+          cargo build --release
+          $version = $env:VERSION
+          New-Item -ItemType Directory -Force dist, package\config, package\brain\vault, package\skills, package\workspace | Out-Null
+          Copy-Item target\release\forge.exe dist\forge-windows-x86_64.exe
+          Copy-Item target\release\forge.exe package\forge.exe
+          Copy-Item config\config.example.yaml package\config\config.example.yaml
+          Copy-Item brain\README.md package\brain\README.md
+          Copy-Item skills\README.md package\skills\README.md
+          Compress-Archive -Path package\* -DestinationPath "dist\Forge-$version-windows-x64.zip"
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $version = $env:VERSION
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyVersion=$version" "/DSourceRoot=${{ github.workspace }}" "/O${{ github.workspace }}\dist" packaging\windows\forge.iss
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/* }
+
+  macos:
+    needs: [prepare, test]
+    env: { VERSION: "${{ needs.prepare.outputs.version }}" }
+    strategy:
+      matrix:
+        include:
+          - runner: macos-14
+            target: x86_64-apple-darwin
+            arch: x86_64
+          - runner: macos-14
+            target: aarch64-apple-darwin
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - name: Build app and package
+        run: |
+          set -euxo pipefail
+          version="$VERSION"
+          cargo build --release --target "${{ matrix.target }}"
+          mkdir -p dist root/Applications/Forge.app/Contents/{MacOS,Resources/config,Resources/brain/vault,Resources/skills,Resources/workspace} scripts
+          cp "target/${{ matrix.target }}/release/forge" "dist/forge-macos-${{ matrix.target == 'aarch64-apple-darwin' && 'aarch64' || 'x86_64' }}"
+          cp "target/${{ matrix.target }}/release/forge" root/Applications/Forge.app/Contents/MacOS/forge
+          cp config/config.example.yaml root/Applications/Forge.app/Contents/Resources/config/
+          cp brain/README.md root/Applications/Forge.app/Contents/Resources/brain/
+          cp skills/README.md root/Applications/Forge.app/Contents/Resources/skills/
+          printf '%s\n' '#!/bin/sh' 'HERE="$(cd "$(dirname "$0")" && pwd)"' 'export FORGE_ROOT="$HERE/../Resources"' 'exec "$HERE/forge" --serve --open' > root/Applications/Forge.app/Contents/MacOS/ForgeLauncher
+          chmod +x root/Applications/Forge.app/Contents/MacOS/*
+          printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>ForgeLauncher</string><key>CFBundleIdentifier</key><string>ai.forge.workbench</string><key>CFBundleName</key><string>Forge</string><key>CFBundleVersion</key><string>'"$version"'</string><key>CFBundleShortVersionString</key><string>'"$version"'</string></dict></plist>' > root/Applications/Forge.app/Contents/Info.plist
+          printf '%s\n' '#!/bin/sh' 'user="$(stat -f %Su /dev/console)"' '[ "$user" = root ] || chown -R "$user":staff /Applications/Forge.app' > scripts/postinstall
+          chmod +x scripts/postinstall
+          pkgbuild --root root --scripts scripts --identifier ai.forge.workbench --version "$version" "dist/Forge-$version-macos-${{ matrix.arch }}.pkg"
+          tar -C root/Applications -czf "dist/Forge-$version-macos-${{ matrix.arch }}.tar.gz" Forge.app
+      - uses: actions/upload-artifact@v4
+        with: { name: "macos-${{ matrix.arch }}", path: dist/* }
+
+  linux:
+    needs: [prepare, test]
+    env: { VERSION: "${{ needs.prepare.outputs.version }}" }
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build packages
+        run: |
+          set -euxo pipefail
+          version="$VERSION"
+          cargo build --release
+          mkdir -p dist deb/DEBIAN deb/opt/forge/{config,brain/vault,skills,workspace} deb/usr/share/applications portable/Forge/{config,brain/vault,skills,workspace}
+          cp target/release/forge dist/forge-linux-x86_64
+          cp target/release/forge deb/opt/forge/forge
+          cp target/release/forge portable/Forge/forge
+          cp config/config.example.yaml deb/opt/forge/config/ portable/Forge/config/
+          cp brain/README.md deb/opt/forge/brain/ portable/Forge/brain/
+          cp skills/README.md deb/opt/forge/skills/ portable/Forge/skills/
+          cp packaging/linux/forge.desktop deb/usr/share/applications/
+          printf 'Package: forge\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: Forge\nDescription: Local AI workbench\n' "$version" > deb/DEBIAN/control
+          dpkg-deb --build --root-owner-group deb "dist/forge_${version}_amd64.deb"
+          tar -C portable -czf "dist/Forge-$version-linux-x86_64.tar.gz" Forge
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: dist/* }
+
+  publish:
+    needs: [prepare, windows, macos, linux]
+    env: { VERSION: "${{ needs.prepare.outputs.version }}" }
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt
+      - name: Publish GitHub Release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Forge $VERSION" --generate-notes

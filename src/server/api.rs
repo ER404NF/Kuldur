@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::{AppState, authorize, origin_allowed};
 use crate::{store::Project, system, voice::Whisper};
+use crate::updater;
 
 type ApiResult<T> = Result<Json<T>, (StatusCode, String)>;
 
@@ -53,6 +54,30 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> ApiResul
         "voice": Whisper::locate(&state.root).is_some(),
         "version": env!("CARGO_PKG_VERSION"),
     })))
+}
+
+pub async fn check_update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<updater::UpdateInfo> {
+    authorize(&state, &headers)?;
+    Ok(Json(updater::check().await.map_err(bad)?))
+}
+
+pub async fn install_update(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<updater::UpdateInfo> {
+    owner(&state, &headers)?;
+    if state.busy.available_permits() == 0 {
+        return Err((StatusCode::CONFLICT, "finish or interrupt the active turn first".into()));
+    }
+    let update = updater::download_and_launch().await.map_err(bad)?;
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        std::process::exit(0);
+    });
+    Ok(Json(update))
 }
 
 pub async fn usage(

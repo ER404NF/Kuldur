@@ -3,15 +3,15 @@ use std::{fs, path::Path};
 use anyhow::Result;
 
 use crate::{
-    ROOT,
     config::Config,
     permissions::{AuditLog, Permissions},
+    runtime_root,
     sandbox::Sandbox,
 };
 
 pub fn build_sandbox(config: &Config) -> Result<Sandbox> {
-    let root = Path::new(ROOT);
-    build_sandbox_at(config, root)
+    let root = runtime_root();
+    build_sandbox_at(config, &root)
 }
 
 pub fn build_sandbox_at(config: &Config, root: &Path) -> Result<Sandbox> {

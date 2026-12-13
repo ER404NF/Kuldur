@@ -183,6 +183,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 #usage-detail .meter { margin: 14px 0; }
 #usage-detail .meter-label { font-size: 13px; color: var(--text); }
 #usage-detail .meter-track { height: 8px; }
+.update-notice { color: var(--accent); }
+.update-card { margin-top: 16px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--soft); }
+.link-button { display: inline-flex; align-items: center; text-decoration: none; }
 dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; }
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
