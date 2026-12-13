@@ -98,10 +98,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - runner: macos-14
+          - runner: macos-15-intel
             target: x86_64-apple-darwin
             arch: x86_64
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64-apple-darwin
             arch: arm64
     runs-on: ${{ matrix.runner }}
@@ -154,9 +154,12 @@ jobs:
           cp target/release/forge dist/forge-linux-x86_64
           cp target/release/forge deb/opt/forge/forge
           cp target/release/forge portable/Forge/forge
-          cp config/config.example.yaml deb/opt/forge/config/ portable/Forge/config/
-          cp brain/README.md deb/opt/forge/brain/ portable/Forge/brain/
-          cp skills/README.md deb/opt/forge/skills/ portable/Forge/skills/
+          cp config/config.example.yaml deb/opt/forge/config/
+          cp config/config.example.yaml portable/Forge/config/
+          cp brain/README.md deb/opt/forge/brain/
+          cp brain/README.md portable/Forge/brain/
+          cp skills/README.md deb/opt/forge/skills/
+          cp skills/README.md portable/Forge/skills/
           cp packaging/linux/forge.desktop deb/usr/share/applications/
           printf 'Package: forge\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: Forge\nDescription: Local AI workbench\n' "$version" > deb/DEBIAN/control
           dpkg-deb --build --root-owner-group deb "dist/forge_${version}_amd64.deb"
