@@ -27,6 +27,8 @@ jobs:
       version: ${{ steps.version.outputs.value }}
       publish: ${{ steps.release.outputs.publish }}
     steps:
+      - name: Enable SHA-256 repository support
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           ref: main
@@ -46,6 +48,8 @@ jobs:
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     steps:
+      - name: Enable SHA-256 repository support
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           ref: main
@@ -59,6 +63,8 @@ jobs:
     env: { VERSION: "${{ needs.prepare.outputs.version }}" }
     runs-on: windows-2022
     steps:
+      - name: Enable SHA-256 repository support
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           ref: main
@@ -98,6 +104,8 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
+      - name: Enable SHA-256 repository support
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           ref: main
@@ -129,6 +137,8 @@ jobs:
     env: { VERSION: "${{ needs.prepare.outputs.version }}" }
     runs-on: ubuntu-24.04
     steps:
+      - name: Enable SHA-256 repository support
+        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
         with:
           ref: main
