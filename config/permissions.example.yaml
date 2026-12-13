@@ -1,0 +1,46 @@
+# Forge permissions. Copy to config/permissions.yaml and edit it yourself.
+# The agent CANNOT change this file. It is loaded once at startup; if anything
+# modifies it while Forge runs, the original is restored, the event is logged and
+# the action is refused. Restart Forge after you edit it.
+#
+# Levels:  off = never   ask = needs your yes   allow = runs without asking
+# Without this file Forge falls back to: the workspace, brain and skills folders
+# read/write = allow, delete = ask; terminal = allow; everything else off/ask.
+
+# When true, every "ask" is answered yes automatically - EXCEPT:
+#   * hard-denied things (diskpart, format-volume, editing these settings, ...)
+#   * anything after the agent read untrusted web content in the same turn
+#   * anything after you already said no in the same turn
+# Leave false unless you are away and trust the scoped folders below.
+auto_approve: false
+
+areas:
+  terminal: allow     # allow = safe commands run; risky ones (curl, pip install, ...) still ask
+  git: allow          # allow = local git (status/add/commit/pull...); push/force/reset --hard always ask
+  web: ask            # used from M3 (web research)
+  downloads: ask      # used from M3
+
+# Folders the agent may touch. Anything not listed here is off limits.
+# Deletes always go to the Recycle Bin (Windows) / Trash (macOS), never permanent.
+folders:
+  - path: ./workspace
+    read: allow
+    write: allow
+    delete: ask
+  - path: ./brain/vault
+    read: allow
+    write: allow
+    delete: ask
+  - path: ./skills
+    read: allow
+    write: allow
+    delete: ask
+  # Examples - uncomment to give the agent access (use your own paths):
+  # - path: ~/Desktop
+  #   read: allow
+  #   write: ask
+  #   delete: ask
+  # - path: ~/Downloads
+  #   read: allow
+  #   write: allow
+  #   delete: ask

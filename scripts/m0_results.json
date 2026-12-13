@@ -1,0 +1,54 @@
+{
+  "agent": {
+    "bench": [
+      {
+        "ctx": 4096,
+        "tok_s": 33.9,
+        "load_s": 41.6,
+        "vram_mib": 5133,
+        "ps": "huihui_ai/qwen3-abliterated:8b    543f9deff86d    5.4 GB    100% GPU     4096       llamacpp    4 minutes from now"
+      },
+      {
+        "ctx": 8192,
+        "tok_s": 48.4,
+        "load_s": 5.7,
+        "vram_mib": 5824,
+        "ps": "huihui_ai/qwen3-abliterated:8b    543f9deff86d    6.0 GB    100% GPU     8192       llamacpp    4 minutes from now"
+      },
+      {
+        "ctx": 16384,
+        "tok_s": 19.7,
+        "load_s": 6.4,
+        "vram_mib": 6103,
+        "ps": "huihui_ai/qwen3-abliterated:8b    543f9deff86d    7.6 GB    17%/83% CPU/GPU    16384      llamacpp    4 minutes from now"
+      }
+    ],
+    "tools": "5/5"
+  },
+  "coder": {
+    "bench": [
+      {
+        "ctx": 4096,
+        "tok_s": 5.5,
+        "load_s": 66.3,
+        "vram_mib": 6016,
+        "ps": "qwen2.5-coder:14b    9ec8897f747e    10.0 GB    38%/62% CPU/GPU    4096       llamacpp    4 minutes from now"
+      },
+      {
+        "ctx": 8192,
+        "tok_s": 5.2,
+        "load_s": 13.6,
+        "vram_mib": 6211,
+        "ps": "qwen2.5-coder:14b    9ec8897f747e    10 GB    41%/59% CPU/GPU    8192       llamacpp    4 minutes from now"
+      },
+      {
+        "ctx": 16384,
+        "tok_s": 4.4,
+        "load_s": 16.3,
+        "vram_mib": 6245,
+        "ps": "qwen2.5-coder:14b    9ec8897f747e    12 GB    49%/51% CPU/GPU    16384      llamacpp    4 minutes from now"
+      }
+    ],
+    "tools": "0/5"
+  }
+}

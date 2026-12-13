@@ -1,0 +1,154 @@
+{
+  "coder7B": {
+    "lru_cache": {
+      "pass": true,
+      "secs": 12,
+      "tokens": 154,
+      "note": "PASS"
+    },
+    "expr_eval": {
+      "pass": false,
+      "secs": 9,
+      "tokens": 316,
+      "note": "IndexError: pop from an empty deque"
+    },
+    "dijkstra": {
+      "pass": false,
+      "secs": 5,
+      "tokens": 133,
+      "note": "AssertionError"
+    },
+    "toposort": {
+      "pass": false,
+      "secs": 5,
+      "tokens": 157,
+      "note": "AssertionError"
+    },
+    "fix_bug": {
+      "pass": true,
+      "secs": 4,
+      "tokens": 82,
+      "note": "PASS"
+    },
+    "wordwrap": {
+      "pass": false,
+      "secs": 4,
+      "tokens": 109,
+      "note": "AssertionError"
+    }
+  },
+  "agent8B": {
+    "lru_cache": {
+      "pass": true,
+      "secs": 13,
+      "tokens": 139,
+      "note": "PASS"
+    },
+    "expr_eval": {
+      "pass": false,
+      "secs": 9,
+      "tokens": 313,
+      "note": "TypeError: 'in <string>' requires string as left operand, not float"
+    },
+    "dijkstra": {
+      "pass": true,
+      "secs": 7,
+      "tokens": 212,
+      "note": "PASS"
+    },
+    "toposort": {
+      "pass": false,
+      "secs": 7,
+      "tokens": 225,
+      "note": "AssertionError"
+    },
+    "fix_bug": {
+      "pass": true,
+      "secs": 4,
+      "tokens": 82,
+      "note": "PASS"
+    },
+    "wordwrap": {
+      "pass": false,
+      "secs": 5,
+      "tokens": 130,
+      "note": "AssertionError"
+    }
+  },
+  "agent8B+think": {
+    "lru_cache": {
+      "pass": false,
+      "secs": 33,
+      "tokens": 1432,
+      "note": "NameError: name 'OrderedDict' is not defined"
+    },
+    "expr_eval": {
+      "pass": false,
+      "secs": 93,
+      "tokens": 4000,
+      "note": "no code block"
+    },
+    "dijkstra": {
+      "pass": true,
+      "secs": 69,
+      "tokens": 2999,
+      "note": "PASS"
+    },
+    "toposort": {
+      "pass": false,
+      "secs": 66,
+      "tokens": 2871,
+      "note": "KeyError: 'y'"
+    },
+    "fix_bug": {
+      "pass": false,
+      "secs": 77,
+      "tokens": 3294,
+      "note": "IndexError: list index out of range"
+    },
+    "wordwrap": {
+      "pass": false,
+      "secs": 93,
+      "tokens": 4000,
+      "note": "no code block"
+    }
+  },
+  "coder14B": {
+    "lru_cache": {
+      "pass": true,
+      "secs": 41,
+      "tokens": 135,
+      "note": "PASS"
+    },
+    "expr_eval": {
+      "pass": false,
+      "secs": 84,
+      "tokens": 468,
+      "note": "AssertionError"
+    },
+    "dijkstra": {
+      "pass": true,
+      "secs": 24,
+      "tokens": 132,
+      "note": "PASS"
+    },
+    "toposort": {
+      "pass": true,
+      "secs": 41,
+      "tokens": 235,
+      "note": "PASS"
+    },
+    "fix_bug": {
+      "pass": true,
+      "secs": 15,
+      "tokens": 82,
+      "note": "PASS"
+    },
+    "wordwrap": {
+      "pass": false,
+      "secs": 47,
+      "tokens": 105,
+      "note": "AssertionError"
+    }
+  }
+}

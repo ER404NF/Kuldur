@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Forge
+Comment=Local AI workbench
+Exec=/opt/forge/forge --serve --open
+Terminal=false
+Type=Application
+Categories=Development;Utility;

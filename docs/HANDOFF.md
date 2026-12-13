@@ -1,0 +1,89 @@
+# Forge handoff
+
+Current as of 2026-12-13. M1, M1.5, M2 and the M3 browser are committed
+(`17bef5b`). The workbench redesign below is in the working tree.
+
+## What exists
+
+- `src/config.rs`: YAML configuration plus environment overrides.
+- `src/permissions.rs`: folder/area permissions, audit log, turn state and tamper restore.
+- `src/sandbox.rs`: path and command policy plus confirmation precedence.
+- `src/tools/`: files, terminal, schemas, audited dispatcher, settings-tool refusal.
+- `src/browser.rs`: visible Chrome/Edge window driven over DevTools for web research.
+- `src/model.rs`: Ollama and llama.cpp (`llama-server`) streaming clients.
+- `src/agent.rs`: discussion/action routing, context trimming and guarded loop.
+- `src/server.rs`, `src/server/api.rs`: WebSocket turns and the owner-only HTTP API.
+- `src/store.rs`: projects and saved chats as JSON under `data/`.
+- `src/system.rs`: RAM, VRAM, disk and loaded-model readings.
+- `src/voice.rs`: dictation through a local `whisper-cli`.
+- `src/updater.rs`: GitHub Release checks, SHA-256 verification and self-restart.
+- `frontend/`: dependency-free workbench (sidebar, chat, activity panel, settings).
+
+Saved chats keep both the visible transcript and the model history, so reopening a
+chat keeps its context. Project instructions are added to the system prompt. One
+model turn runs at a time across all windows. `data/`, `tools/` and `frontend/` are
+protected from the agent.
+
+## Model backend
+
+Default is Ollama. To use a `llama-server` (for example the Mac mini):
+
+```powershell
+$env:FORGE_BACKEND = "llamacpp"
+$env:OLLAMA_HOST = "http://<mac-address>:8080"
+$env:FORGE_MODEL_API_KEY = "<the --api-key value>"
+```
+
+`ollama.backend` and `ollama.host` in `config/config.yaml` work too; the key is read
+from the environment only.
+
+## Dictation
+
+Put `whisper-cli.exe` (with its DLLs) and `ggml-base.bin` in `tools/whisper/`, or
+point `FORGE_WHISPER_CLI` and `FORGE_WHISPER_MODEL` at them. The browser records,
+converts to 16 kHz WAV and posts it to Forge; the text lands in the message box.
+The temporary WAV is deleted after transcription.
+
+## Verify
+
+```powershell
+cargo test -- --test-threads=1
+cargo clippy --all-targets --all-features -- -D warnings
+$env:CARGO_BUILD_JOBS = "1" # the Windows dependency graph can exhaust 16 GB in parallel
+cargo build --release
+```
+
+## Publishing
+
+1. Change the package version in `Cargo.toml` and update `Cargo.lock`.
+2. Push `main`. If that version has no GitHub Release, `.github/workflows/release.yml`
+   builds four native targets and publishes installers, portable archives and checksums.
+3. `.github/workflows/pages.yml` publishes `site/`; its table loads all non-prerelease
+   versions from GitHub Releases.
+
+The updater repository is embedded by CI from `github.repository`. A local build needs
+`FORGE_UPDATE_REPOSITORY=owner/repository` at runtime to check the same channel.
+
+## Not verified yet
+
+- A complete answer from the real 30B model in the new workbench. The live model's
+  interrupt path was verified in the browser on 2026-12-13.
+- The llama.cpp client against a real `llama-server`.
+- Dictation end to end: `whisper-cli` and its model are not installed.
+- The browser tools with the live model.
+
+## Safety rules that must not regress
+
+1. Resolve symlinks/junctions before folder and protected-path checks.
+2. Never let the model modify settings, source, manifests, logs, data or Git hooks.
+3. Hard deny shell deletion and destructive disk commands.
+4. Apply decline block before auto-approve.
+5. Require a human after untrusted content even when auto-approve is enabled.
+6. Audit every attempted tool call without file contents.
+7. Fail closed when no confirmation channel exists.
+
+There is no git remote yet, so the only copy is on this laptop.
+
+## Next
+
+M4 (Brain), M5 (skills), M6 (packaging). See `ROADMAP.md` and `docs/MAC_SETUP.md`.

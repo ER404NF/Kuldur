@@ -1,0 +1,106 @@
+# Forge
+
+Forge is a local, self-hosted AI agent for Windows and macOS. It chats, writes and
+runs code, manages files through owner-controlled permissions, and records every
+attempt in an audit log. The runtime is written in Rust and talks only to the local
+Ollama server.
+
+## Current status
+
+- M0: local model selection and benchmarks — complete.
+- M1: Rust CLI agent, Ollama streaming, files and terminal — complete.
+- M1.5: permissions, audit, tamper protection, decline block and taint — complete.
+- M2: local axum/WebSocket workbench, owner permissions editor and authenticated LAN
+  opt-in — complete.
+- M3: web research in a visible browser Forge controls — implemented.
+- Workbench: saved chats, projects, settings, memory meters, interrupt — implemented.
+  Dictation needs whisper.cpp installed (see `docs/HANDOFF.md`).
+- M4–M6: Brain, approved skills and packaging — not implemented yet.
+
+The selected model is `huihui_ai/qwen3-coder-abliterated:30b`, an 18 GB MoE model
+with roughly 3B active parameters. It measured about 7–9 tokens/second on the target
+laptop. Large dense models are not practical on its 8 GB VRAM / 16 GB RAM; this MoE
+model is the measured exception. `nomic-embed-text` is installed for the future Brain.
+
+## Quickstart
+
+Requirements:
+
+- Rust 1.100 or newer with the MSVC toolchain on Windows.
+- Ollama running on `http://localhost:11434`.
+- `huihui_ai/qwen3-coder-abliterated:30b` installed in Ollama.
+
+```powershell
+# Build and test
+cargo test
+$env:CARGO_BUILD_JOBS = "1" # avoids compiler OOMs on lower-memory Windows machines
+cargo build --release
+
+# Run one task
+.\target\release\forge.exe "Create hello.py and run it"
+
+# Interactive chat
+.\target\release\forge.exe
+
+# Local browser workbench (http://127.0.0.1:8765)
+.\target\release\forge.exe --serve
+
+# Inspect effective permissions
+.\target\release\forge.exe --permissions
+
+# Auto-approve actions that are normally `ask`
+# Hard denials, tainted turns, and prior declines are never overridden.
+.\target\release\forge.exe --yes "Delete old.txt"
+```
+
+`scripts/run.ps1` is a convenient build-and-run wrapper.
+
+## Releases and updates
+
+Pushing `main` with a version in `Cargo.toml` that has not been released starts the
+release workflow. It tests Forge, builds native Windows x64, macOS Apple Silicon,
+macOS Intel and Linux x64 binaries, creates installer/portable packages, publishes
+SHA-256 checksums and creates the matching GitHub Release. GitHub Pages deploys the
+version/download table from `site/`.
+
+Release builds remember their GitHub repository. The workbench checks GitHub Releases
+at startup and under **Settings → Updates**. **Update and restart** downloads only the
+binary for the current OS/CPU, verifies it against `SHA256SUMS.txt`, replaces the
+running executable through a helper process and starts Forge with the same arguments.
+Local builds can test another channel with `FORGE_UPDATE_REPOSITORY=owner/repository`.
+
+The macOS workflow creates `.pkg` installers, but public distribution without a
+Gatekeeper warning still requires your Apple Developer ID signing/notarization setup.
+
+The web server defaults to loopback and checks browser origins. Forge will not listen
+on the LAN unless both `--allow-lan` and a 16+ character environment token are provided:
+
+```powershell
+$env:FORGE_AUTH_TOKEN = Read-Host "Forge LAN token (16+ characters)" -MaskInput
+.\target\release\forge.exe --serve --bind 0.0.0.0:8765 --allow-lan
+```
+
+Use LAN mode only on a trusted network: the M2 server uses HTTP, not TLS. The token is
+submitted once to create an HttpOnly, same-site browser session and is never placed in
+the URL or command-line arguments.
+
+## Permissions
+
+Copy `config/permissions.example.yaml` to `config/permissions.yaml` and edit it
+yourself, or use **Permissions** in the local workbench. The owner endpoint validates
+and hot-reloads the file but is not registered as an agent tool. Without a personal
+file, safe defaults grant the workspace, Brain vault, and skills folder read/write
+access while deletes require confirmation.
+
+The agent cannot modify:
+
+- `config/`, `src/`, `backend/`, `logs/`, `.env`, or `.git/hooks/`
+- `Cargo.toml` or `Cargo.lock`
+- its loaded permissions, which are fingerprinted and restored if tampered with
+
+Shell deletion commands are denied. `delete_file` moves items to the operating
+system Recycle Bin or Trash. The terminal filter is a guard rail, not an isolation
+boundary; use a restricted OS account or VM for stronger unattended isolation.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md),
+and [ROADMAP.md](ROADMAP.md).

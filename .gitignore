@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+
+# Env / secrets
+.env
+*.local
+
+# Models / large artifacts (never commit weights)
+models/
+*.gguf
+*.bin
+*.safetensors
+
+# Brain: keep notes, ignore the local vector index + Obsidian workspace cache
+brain/index/
+brain/vault/.obsidian/workspace*.json
+
+# Logs / scratch
+logs/
+*.log
+.cache/
+
+# Agent workspace: contents are scratch output, keep only the folder
+workspace/*
+!workspace/.gitkeep
+.pytest_cache/
+
+# Your personal permissions (the example file is committed)
+config/permissions.yaml
+
+# Rust build output
+/target/
+
+# Local editor/project metadata
+/.serena/
+/.claude/
+
+# Forge-controlled browser profile (own cookies/history)
+/data/
+
+# Local helper binaries and speech models
+/tools/

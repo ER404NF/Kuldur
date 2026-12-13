@@ -1,0 +1,26 @@
+# Copy to config/config.yaml and edit.
+models:
+  agent: huihui_ai/qwen3-coder-abliterated:30b   # research / learning / tool use
+  coder: huihui_ai/qwen3-coder-abliterated:30b                # heavy coding
+  embed: nomic-embed-text
+  default: agent
+
+ollama:
+  # backend: ollama   # or llamacpp (llama-server, e.g. on the Mac mini)
+  host: http://localhost:11434
+  max_context_tokens: 8192        # single 30B model: ~7 tok/s at 8k, ~9 at 4k (docs/BENCHMARKS.md)
+
+agent:
+  max_steps: 15          # tool-call rounds per user message
+  command_timeout: 60    # seconds before a shell command is killed
+
+paths:
+  brain_vault: ./brain/vault
+  skills_dir: ./skills
+  workspace_dir: ./workspace
+
+safety:
+  confirm_risky_commands: true
+  # commands matching these need explicit confirmation
+  risky_patterns: ["rm ", "del ", "format", "shutdown", "rmdir", "git push", "curl", "Invoke-WebRequest"]
+  allowed_dirs: ["./workspace", "./brain/vault", "./skills"]

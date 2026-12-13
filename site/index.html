@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Download Forge for Windows, macOS, or Linux" />
+  <title>Download Forge</title>
+  <style>
+    :root { color-scheme: dark; --bg:#181817; --panel:#222220; --text:#f2eee7; --muted:#aaa59c; --line:#3a3935; --accent:#d97757; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+    header,main,footer { width:min(1120px,calc(100% - 36px)); margin:auto; }
+    header { display:flex; align-items:center; justify-content:space-between; padding:24px 0; }
+    .brand { font:600 19px Georgia,serif; letter-spacing:.02em; }
+    .hero { padding:72px 0 42px; text-align:center; }
+    h1 { margin:0 0 14px; font:400 clamp(38px,7vw,72px)/1.05 Georgia,serif; }
+    .hero p { margin:auto; max-width:620px; color:var(--muted); font-size:17px; }
+    .card { overflow:hidden; border:1px solid var(--line); border-radius:16px; background:var(--panel); box-shadow:0 24px 80px rgb(0 0 0/.22); }
+    table { width:100%; border-collapse:collapse; }
+    th,td { padding:18px 20px; text-align:left; vertical-align:top; border-bottom:1px solid var(--line); }
+    th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.08em; }
+    tbody tr:last-child td { border-bottom:0; }
+    .version { font-size:17px; font-weight:650; white-space:nowrap; }
+    .download { display:inline-flex; margin:0 8px 8px 0; padding:9px 13px; border:1px solid var(--line); border-radius:9px; color:var(--text); text-decoration:none; }
+    .download.primary { border-color:var(--accent); background:var(--accent); color:#1b1411; font-weight:650; }
+    .download:hover { filter:brightness(1.12); }
+    small { display:block; color:var(--muted); }
+    .notes { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; margin:26px 0 60px; }
+    .note { padding:18px; border:1px solid var(--line); border-radius:12px; }
+    .note strong { display:block; margin-bottom:5px; }
+    .note span,footer { color:var(--muted); }
+    footer { padding:0 0 34px; text-align:center; }
+    @media (max-width:760px) { .card { overflow-x:auto; } table { min-width:820px; } .notes { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <header><span class="brand">Forge</span><a id="source" class="download" href="#">Source code</a></header>
+  <main>
+    <section class="hero"><h1>Download Forge</h1><p>Your local AI workbench. Choose the installer built for your operating system and processor.</p></section>
+    <div class="card">
+      <table aria-label="Forge downloads">
+        <thead><tr><th>Version</th><th>Windows</th><th>macOS</th><th>Linux</th></tr></thead>
+        <tbody id="releases">
+          <tr>
+            <td><span class="version">0.1.0</span><small>Initial release</small></td>
+            <td><a class="download primary asset" data-file="Forge-0.1.0-windows-x64-setup.exe">Windows installer</a><a class="download asset" data-file="Forge-0.1.0-windows-x64.zip">Portable ZIP</a><small>Windows 10/11 · Intel/AMD 64-bit</small></td>
+            <td><a class="download primary asset" data-file="Forge-0.1.0-macos-arm64.pkg">Apple Silicon installer</a><a class="download asset" data-file="Forge-0.1.0-macos-x86_64.pkg">Intel installer</a><small>M1/M2/M3/M4 or Intel</small></td>
+            <td><a class="download primary asset" data-file="forge_0.1.0_amd64.deb">Debian/Ubuntu package</a><a class="download asset" data-file="Forge-0.1.0-linux-x86_64.tar.gz">Portable tarball</a><small>Intel/AMD 64-bit</small></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <section class="notes">
+      <div class="note"><strong>Models stay local</strong><span>Forge connects to Ollama or llama.cpp running on your own machines.</span></div>
+      <div class="note"><strong>Automatic updates</strong><span>Forge verifies release checksums and offers Update and restart when a newer version is available.</span></div>
+      <div class="note"><strong>Verify downloads</strong><span>Every release includes SHA256SUMS.txt for its native binaries and installers.</span></div>
+    </section>
+  </main>
+  <footer>Forge 0.1.0</footer>
+  <script>
+    const query = new URLSearchParams(location.search);
+    const path = location.pathname.split('/').filter(Boolean);
+    const inferred = location.hostname.endsWith('.github.io') ? `${location.hostname.split('.')[0]}/${path[0] || ''}` : '';
+    const repo = query.get('repo') || inferred;
+    const base = repo ? `https://github.com/${repo}` : '#';
+    document.querySelector('#source').href = base;
+    document.querySelectorAll('.asset').forEach((link) => {
+      link.href = repo ? `${base}/releases/download/v0.1.0/${link.dataset.file}` : '#';
+      if (!repo) link.title = 'Repository is configured when this page is deployed.';
+    });
+    const makeLink = (asset, label, primary = false) => {
+      const link = document.createElement('a');
+      link.className = `download${primary ? ' primary' : ''}`;
+      link.href = asset.browser_download_url;
+      link.textContent = label;
+      return link;
+    };
+    const cell = (release, patterns) => {
+      const td = document.createElement('td');
+      patterns.forEach(([pattern, label, primary]) => {
+        const asset = release.assets.find((item) => pattern.test(item.name));
+        if (asset) td.append(makeLink(asset, label, primary));
+      });
+      if (!td.childNodes.length) td.textContent = 'Not available';
+      return td;
+    };
+    if (repo) fetch(`https://api.github.com/repos/${repo}/releases?per_page=50`, { headers: { Accept: 'application/vnd.github+json' } })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('Could not load releases')))
+      .then((items) => {
+        const published = items.filter((item) => !item.draft && !item.prerelease);
+        if (!published.length) return;
+        const body = document.querySelector('#releases');
+        body.textContent = '';
+        published.forEach((release) => {
+          const row = document.createElement('tr');
+          const version = document.createElement('td');
+          const name = document.createElement('span');
+          name.className = 'version';
+          name.textContent = release.tag_name.replace(/^v/, '');
+          const date = document.createElement('small');
+          date.textContent = new Date(release.published_at).toLocaleDateString();
+          version.append(name, date);
+          row.append(
+            version,
+            cell(release, [[/windows-x64-setup\.exe$/, 'Windows installer', true], [/windows-x64\.zip$/, 'Portable ZIP', false]]),
+            cell(release, [[/macos-arm64\.pkg$/, 'Apple Silicon', true], [/macos-x86_64\.pkg$/, 'Intel', false]]),
+            cell(release, [[/_amd64\.deb$/, 'Debian/Ubuntu', true], [/linux-x86_64\.tar\.gz$/, 'Portable tarball', false]]),
+          );
+          body.append(row);
+        });
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>
