@@ -3,212 +3,184 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Forge local AI agent workbench" />
-  <title>Forge — Local agent workbench</title>
+  <meta name="description" content="Forge local AI assistant" />
+  <title>Forge</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div id="app">
-    <section id="chat" aria-label="Chat with Forge">
+    <aside id="sidebar" aria-label="Chats and projects">
+      <div class="side-head">
+        <span class="logo" aria-hidden="true">F</span>
+        <span class="logo-name">Forge</span>
+        <button id="hide-sidebar" class="icon" type="button" title="Hide sidebar" aria-label="Hide sidebar">⟨</button>
+      </div>
+      <button id="new-chat" class="side-item strong" type="button"><span class="side-glyph">＋</span>New chat</button>
+
+      <div class="side-scroll">
+        <div class="side-section">
+          <span>Projects</span>
+          <button id="new-project" class="icon" type="button" title="New project" aria-label="New project">＋</button>
+        </div>
+        <ul id="project-list" class="side-list"></ul>
+        <div class="side-section"><span id="chats-heading">Recents</span></div>
+        <ul id="chat-list" class="side-list"></ul>
+      </div>
+
+      <button id="usage" class="usage" type="button" title="Open usage details"></button>
+      <button id="open-settings" class="side-item" type="button"><span class="side-glyph">⚙</span>Settings</button>
+      <div id="connection" class="connection" data-state="connecting">
+        <span class="status-dot" aria-hidden="true"></span><span id="connection-label">Connecting</span>
+      </div>
+    </aside>
+
+    <section id="chat" aria-label="Chat">
       <header class="topbar">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true">F</span>
-          <div>
-            <h1>Forge</h1>
-            <p>Local agent workbench</p>
-          </div>
-        </div>
-        <div class="top-actions">
-          <button id="open-permissions" class="ghost-button" type="button">Permissions</button>
-          <div id="connection" class="connection" data-state="connecting">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span id="connection-label">Connecting</span>
-          </div>
-        </div>
+        <button id="show-sidebar" class="icon" type="button" title="Show sidebar" aria-label="Show sidebar">☰</button>
+        <button id="chat-title" type="button" title="Rename chat">New chat</button>
+        <span id="project-chip" class="chip" hidden></span>
+        <span class="grow"></span>
+        <button id="delete-chat" class="icon" type="button" title="Delete chat" aria-label="Delete chat" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13" /></svg></button>
+        <button id="toggle-work" class="ghost" type="button" aria-pressed="false">Activity</button>
       </header>
 
-      <main id="messages" aria-live="polite" aria-label="Conversation">
-        <section id="welcome" class="welcome-card">
-          <p class="eyebrow">PRIVATE BY DEFAULT</p>
-          <h2>Think together. Act locally.</h2>
-          <p>Forge can discuss ideas or work inside the folders you have explicitly allowed. Every action is visible and audited.</p>
-          <div class="suggestions" aria-label="Example prompts">
-            <button type="button" data-prompt="Give me three objections to my product idea.">Discuss an idea</button>
-            <button type="button" data-prompt="Inspect the workspace and summarize what is there.">Inspect workspace</button>
-            <button type="button" data-prompt="Create a small hello.py script and run it.">Create and run</button>
-          </div>
-        </section>
+      <main id="messages" aria-live="polite">
+        <div id="thread"></div>
       </main>
 
       <footer class="composer-wrap">
-        <div id="run-state" class="run-state" hidden>
-          <span class="spinner" aria-hidden="true"></span>
-          <span>Forge is working</span>
-          <button id="cancel" type="button">Cancel</button>
-        </div>
+        <div id="run-state" class="run-state" hidden><span class="spinner" aria-hidden="true"></span><span id="run-label">Working…</span><span class="hint">Esc to interrupt</span></div>
         <form id="composer">
           <label class="sr-only" for="input">Message Forge</label>
-          <textarea id="input" rows="1" maxlength="20000" placeholder="Ask a question or describe a task…" autocomplete="off"></textarea>
-          <button id="send" type="submit" aria-label="Send message">
-            <span>Send</span>
-            <span aria-hidden="true">↗</span>
-          </button>
+          <textarea id="input" rows="1" maxlength="20000" placeholder="How can I help you today?" autocomplete="off"></textarea>
+          <div class="composer-row">
+            <button id="mode" class="chip-button" type="button" title="What happens when an action needs approval">Ask first</button>
+            <span class="grow"></span>
+            <span id="model-name" class="model-name"></span>
+            <button id="mic" class="round" type="button" title="Dictate" aria-label="Dictate">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm-6-3a6 6 0 0 0 12 0M12 18v3" /></svg>
+            </button>
+            <button id="send" class="round primary" type="submit" aria-label="Send message">
+              <svg class="icon-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+              <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
+            </button>
+          </div>
         </form>
-        <p class="composer-note">Enter to send · Shift+Enter for a new line · Actions obey your permissions</p>
+        <p class="composer-note">Forge runs on your machines and can be wrong. Actions follow your permissions.</p>
       </footer>
     </section>
 
-    <section id="work" aria-label="Live work">
-      <header class="work-header">
-        <div>
-          <p class="eyebrow">LIVE WORK</p>
-          <h2>Activity</h2>
-        </div>
-        <button id="clear-work" type="button">Clear</button>
-      </header>
-      <nav id="tabs" role="tablist" aria-label="Work views">
-        <button id="tab-terminal" role="tab" aria-selected="true" aria-controls="panel-terminal" data-tab="terminal" class="active">
-          Terminal <span id="terminal-count" class="count">0</span>
-        </button>
-        <button id="tab-code" role="tab" aria-selected="false" aria-controls="panel-code" data-tab="code">
-          Code <span id="code-count" class="count">0</span>
-        </button>
-        <button id="tab-research" role="tab" aria-selected="false" aria-controls="panel-research" data-tab="research">
-          Research <span id="research-count" class="count">0</span>
-        </button>
+    <aside id="work" aria-label="Live activity">
+      <nav id="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="terminal" type="button">Terminal <span id="terminal-count" class="count"></span></button>
+        <button role="tab" aria-selected="false" data-tab="code" type="button">Changes <span id="code-count" class="count"></span></button>
+        <button role="tab" aria-selected="false" data-tab="research" type="button">Research <span id="research-count" class="count"></span></button>
       </nav>
-      <div id="panel-terminal" class="panel active" role="tabpanel" aria-labelledby="tab-terminal">
-        <div class="empty-state">
-          <span class="empty-icon">›_</span>
-          <h3>Terminal output appears here</h3>
-          <p>Commands stream line by line while Forge works.</p>
-        </div>
+      <div id="panel-terminal" class="panel" role="tabpanel">
+        <p class="empty">Command output appears here while Forge works.</p>
         <pre id="terminal-output"></pre>
       </div>
-      <div id="panel-code" class="panel" role="tabpanel" aria-labelledby="tab-code" hidden>
-        <div class="empty-state">
-          <span class="empty-icon">±</span>
-          <h3>File changes appear here</h3>
-          <p>Every write and edit includes a reviewable diff.</p>
-        </div>
+      <div id="panel-code" class="panel" role="tabpanel" hidden>
+        <p class="empty">Every write and edit shows up here as a diff.</p>
         <div id="code-output"></div>
       </div>
-      <div id="panel-research" class="panel" role="tabpanel" aria-labelledby="tab-research" hidden>
+      <div id="panel-research" class="panel" role="tabpanel" hidden>
         <div class="research-bar">
-          <button id="takeover" type="button" aria-pressed="false">Take over browser</button>
-          <span id="takeover-note">Forge is driving its own browser window.</span>
+          <button id="takeover" class="ghost" type="button" aria-pressed="false">Take over browser</button>
+          <span id="takeover-note">Forge drives its own browser window.</span>
         </div>
-        <div class="empty-state">
-          <span class="empty-icon">◎</span>
-          <h3>Web research</h3>
-          <p>Each search and opened page is shown here step by step.</p>
-        </div>
+        <p class="empty">Searches and opened pages are listed here step by step.</p>
         <div id="research-output"></div>
       </div>
-    </section>
+    </aside>
   </div>
 
-  <dialog id="confirmation">
-    <form method="dialog" class="confirm-card">
-      <div class="confirm-icon" aria-hidden="true">!</div>
-      <div>
-        <p id="confirm-label" class="eyebrow">APPROVAL REQUIRED</p>
-        <h2>Allow this action?</h2>
+  <div id="toast" role="status" hidden></div>
+
+  <dialog id="settings">
+    <div class="settings">
+      <nav class="settings-nav">
+        <h2>Settings</h2>
+        <button type="button" data-page="general">General</button>
+        <button type="button" data-page="permissions">Permissions</button>
+        <button type="button" data-page="usage">Usage</button>
+        <button type="button" data-page="model">Model and voice</button>
+      </nav>
+      <div class="settings-body">
+        <button id="close-settings" class="icon close" type="button" aria-label="Close settings">×</button>
+
+        <section data-view="general">
+          <h3>Appearance</h3>
+          <label class="row">Theme
+            <select id="theme">
+              <option value="system">Match system</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+        </section>
+
+        <section data-view="permissions" hidden>
+          <h3>Permissions</h3>
+          <p class="note">Only you can change these. Forge has no tool that can.</p>
+          <form id="permissions-form">
+            <label class="row">Auto-approve actions that would normally ask
+              <input id="auto-approve" type="checkbox" />
+            </label>
+            <p class="note">Turns that read web pages, and hard denials, still need you.</p>
+            <h4>Capabilities</h4>
+            <div id="area-permissions" class="area-grid"></div>
+            <h4>Folders</h4>
+            <div id="folder-permissions"></div>
+            <button id="add-folder" class="ghost" type="button">Add folder</button>
+            <div class="actions">
+              <span id="permissions-status" role="status"></span>
+              <button id="save-permissions" class="primary-button" type="submit" disabled>Save</button>
+            </div>
+          </form>
+        </section>
+
+        <section data-view="usage" hidden>
+          <h3>Usage</h3>
+          <p class="note">Memory and disk on the machine running Forge.</p>
+          <div id="usage-detail"></div>
+        </section>
+
+        <section data-view="model" hidden>
+          <h3>Model and voice</h3>
+          <dl id="model-info"></dl>
+          <p class="note">Change these in config/config.yaml and restart Forge.</p>
+        </section>
       </div>
-      <p id="confirm-reason" class="confirm-reason"></p>
-      <pre id="confirm-action"></pre>
-      <p id="human-required" class="human-required" hidden>This request requires a person. Auto-approve cannot answer it.</p>
-      <div class="confirm-actions">
-        <button id="decline" value="decline" type="submit">Decline</button>
-        <button id="approve" value="approve" type="submit">Allow once</button>
+    </div>
+  </dialog>
+
+  <dialog id="project-dialog">
+    <form id="project-form" class="card">
+      <h2 id="project-heading">New project</h2>
+      <label>Name<input id="project-name" type="text" maxlength="120" required /></label>
+      <label>Instructions for every chat in this project
+        <textarea id="project-instructions" rows="6" maxlength="4000" placeholder="Optional"></textarea>
+      </label>
+      <div class="actions">
+        <button id="project-delete" class="ghost danger" type="button">Delete project</button>
+        <span class="grow"></span>
+        <button id="project-cancel" class="ghost" type="button">Cancel</button>
+        <button class="primary-button" type="submit">Save</button>
       </div>
     </form>
   </dialog>
 
-  <dialog id="login-dialog" data-modal="fixed">
-    <form id="login-form" class="login-card">
-      <div class="confirm-icon" aria-hidden="true">F</div>
-      <div>
-        <p class="eyebrow">PRIVATE ACCESS</p>
-        <h2>Unlock Forge</h2>
-      </div>
-      <p class="dialog-copy">This Forge server is available on the local network. Enter its access token to continue.</p>
-      <label class="field-label" for="login-token">Access token</label>
-      <input id="login-token" name="token" type="password" minlength="16" autocomplete="current-password" required />
-      <p id="login-error" class="form-error" role="alert" hidden></p>
+  <dialog id="login-dialog">
+    <form id="login-form" class="card">
+      <h2>Unlock Forge</h2>
+      <p class="note">This Forge server is shared on your network. Enter its access token.</p>
+      <label>Access token<input id="login-token" type="password" minlength="16" autocomplete="current-password" required /></label>
+      <p id="login-error" class="error-text" role="alert" hidden></p>
       <button class="primary-button" type="submit">Unlock</button>
     </form>
   </dialog>
 
-  <dialog id="permissions-dialog">
-    <form id="permissions-form" class="settings-card">
-      <header class="settings-header">
-        <div>
-          <p class="eyebrow">OWNER CONTROLS</p>
-          <h2>Agent permissions</h2>
-          <p>These settings are never exposed as agent tools.</p>
-        </div>
-        <button id="close-permissions" class="icon-button" type="button" aria-label="Close permissions">×</button>
-      </header>
-
-      <div id="permissions-loading" class="settings-loading">Loading effective permissions…</div>
-      <div id="permissions-content" hidden>
-        <section class="settings-section">
-          <div>
-            <h3>Automatic approvals</h3>
-            <p>Automatically allow ordinary “ask” actions. Tainted turns and hard denials still require a person.</p>
-          </div>
-          <label class="switch">
-            <input id="auto-approve" type="checkbox" />
-            <span aria-hidden="true"></span>
-            <b>Auto-approve</b>
-          </label>
-        </section>
-
-        <section class="settings-section vertical">
-          <div>
-            <h3>Capability levels</h3>
-            <p>Off denies, Ask opens an approval dialog, and Allow runs without asking.</p>
-          </div>
-          <div id="area-permissions" class="area-grid"></div>
-        </section>
-
-        <section class="settings-section vertical">
-          <div class="section-title-row">
-            <div>
-              <h3>Folder access</h3>
-              <p>Rules may use absolute paths or paths relative to the Forge project.</p>
-            </div>
-            <button id="add-folder" class="ghost-button" type="button">Add folder</button>
-          </div>
-          <div id="folder-permissions" class="folder-list"></div>
-        </section>
-      </div>
-
-      <footer class="settings-footer">
-        <p id="permissions-status" role="status"></p>
-        <button id="cancel-permissions" class="ghost-button" type="button">Cancel</button>
-        <button id="save-permissions" class="primary-button" type="submit" disabled>Save permissions</button>
-      </footer>
-    </form>
-  </dialog>
-
-  <template id="message-template">
-    <article class="message">
-      <div class="message-meta"></div>
-      <div class="message-body"></div>
-    </article>
-  </template>
-  <template id="folder-template">
-    <article class="folder-rule">
-      <label class="folder-path">
-        <span>Folder path</span>
-        <input type="text" maxlength="4096" required />
-      </label>
-      <div class="folder-levels"></div>
-      <button class="remove-folder" type="button" aria-label="Remove folder rule">Remove</button>
-    </article>
-  </template>
   <script src="app.js"></script>
 </body>
 </html>

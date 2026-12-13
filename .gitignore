@@ -41,6 +41,10 @@ config/permissions.yaml
 
 # Local editor/project metadata
 /.serena/
+/.claude/
 
 # Forge-controlled browser profile (own cookies/history)
 /data/
+
+# Local helper binaries and speech models
+/tools/

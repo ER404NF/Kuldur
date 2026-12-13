@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail};
 use axum::{
     Json, Router,
     extract::{
-        State, WebSocketUpgrade,
+        DefaultBodyLimit, State, WebSocketUpgrade,
         ws::{Message, WebSocket},
     },
     http::{
@@ -22,7 +22,7 @@ use axum::{
         header::{COOKIE, HOST, ORIGIN, SET_COOKIE},
     },
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -38,10 +38,13 @@ use crate::{
     config::Config,
     events::Event,
     factory::build_sandbox_at,
-    model::{ChatClient, Ollama},
+    model::{ChatClient, client_for},
     permissions::Level,
     sandbox::Sandbox,
+    store::{Chat, Entry, Store},
 };
+
+mod api;
 
 const SESSION_COOKIE: &str = "forge_session";
 
@@ -108,12 +111,15 @@ pub struct AppState {
     allowed_origins: Arc<Vec<String>>,
     root: Arc<PathBuf>,
     auth: AuthState,
+    store: Arc<Store>,
+    /// One model turn at a time across every window.
+    busy: Arc<tokio::sync::Semaphore>,
 }
 
 impl AppState {
     fn new(config: Config, address: SocketAddr, root: PathBuf, auth: AuthState) -> Result<Self> {
         let sandbox = build_sandbox_at(&config, &root)?;
-        let client = Ollama::new(&config)?;
+        let client = client_for(&config)?;
         let port = address.port();
         let mut origins = vec![
             format!("http://127.0.0.1:{port}"),
@@ -126,7 +132,9 @@ impl AppState {
             config: Arc::new(config),
             sandbox: Arc::new(tokio::sync::RwLock::new(Arc::new(sandbox))),
             permissions_gate: Arc::new(tokio::sync::RwLock::new(())),
-            client: Arc::new(client),
+            client,
+            store: Arc::new(Store::new(root.join("data"))),
+            busy: Arc::new(tokio::sync::Semaphore::new(1)),
             allowed_origins: Arc::new(origins),
             root: Arc::new(root),
             auth,
@@ -241,6 +249,9 @@ enum ClientMessage {
         text: String,
         #[serde(default = "default_role")]
         role: String,
+        /// Saved chat to continue. Without one the conversation is not stored.
+        #[serde(default)]
+        chat_id: Option<String>,
     },
     Cancel,
     /// Owner takes over (true) or returns (false) control of Forge's browser window.
@@ -340,6 +351,25 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
         .route(
             "/api/permissions",
             get(get_permissions).put(put_permissions),
+        )
+        .route("/api/library", get(api::library))
+        .route("/api/info", get(api::info))
+        .route("/api/usage", get(api::usage))
+        .route("/api/chats", post(api::create_chat))
+        .route(
+            "/api/chats/{id}",
+            get(api::get_chat)
+                .put(api::rename_chat)
+                .delete(api::delete_chat),
+        )
+        .route("/api/projects", post(api::create_project))
+        .route(
+            "/api/projects/{id}",
+            put(api::update_project).delete(api::delete_project),
+        )
+        .route(
+            "/api/transcribe",
+            post(api::transcribe).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
         )
         .route("/ws", get(websocket_upgrade))
         .fallback_service(ServeDir::new(frontend).append_index_html_on_directories(true))
@@ -549,7 +579,11 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
             }
         };
         match message {
-            ClientMessage::Chat { text, role } => {
+            ClientMessage::Chat {
+                text,
+                role,
+                chat_id,
+            } => {
                 if active.is_some() {
                     let _ = event_tx.send(Event::Error {
                         message:
@@ -566,9 +600,47 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                     continue;
                 }
                 let role = if role == "coder" { "coder" } else { "agent" }.to_string();
+                let Ok(permit) = state.busy.clone().try_acquire_owned() else {
+                    let _ = event_tx.send(Event::Error {
+                        message: "Forge is busy in another chat; one job runs at a time".into(),
+                    });
+                    let _ = event_tx.send(Event::Done {
+                        reason: "busy".into(),
+                    });
+                    continue;
+                };
+                let store = state.store.clone();
+                let mut chat: Option<Chat> = None;
+                let mut instructions = String::new();
+                if let Some(id) = chat_id {
+                    match store.chat(&id) {
+                        Ok(found) => {
+                            if let Some(project) = &found.project_id {
+                                instructions = store
+                                    .projects()
+                                    .unwrap_or_default()
+                                    .into_iter()
+                                    .find(|p| &p.id == project)
+                                    .map(|p| p.instructions)
+                                    .unwrap_or_default();
+                            }
+                            chat = Some(found);
+                        }
+                        Err(error) => {
+                            let _ = event_tx.send(Event::Error {
+                                message: error.to_string(),
+                            });
+                            let _ = event_tx.send(Event::Done {
+                                reason: "error".into(),
+                            });
+                            continue;
+                        }
+                    }
+                }
                 let cancel = Arc::new(AtomicBool::new(false));
                 cancellation = Some(cancel.clone());
-                let config = state.config.clone();
+                let mut config = (*state.config).clone();
+                config.project_instructions = instructions;
                 let permissions_guard = state.permissions_gate.clone().read_owned().await;
                 let sandbox = state.sandbox.read().await.clone();
                 let client = state.client.clone();
@@ -577,10 +649,27 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                 let confirmations = broker.clone();
                 active = Some(tokio::task::spawn_blocking(move || {
                     let _permissions_guard = permissions_guard;
+                    let _permit = permit;
                     tokio::runtime::Handle::current().block_on(async move {
-                        let mut history = history.lock().await;
-                        let mut emit = |event| {
-                            let _ = events.send(event);
+                        let mut connection_history = history.lock().await;
+                        let mut chat_history = match &mut chat {
+                            Some(chat) => {
+                                chat.transcript.push(Entry {
+                                    kind: "user".into(),
+                                    text: text.clone(),
+                                });
+                                let _ = store.save_turn(chat);
+                                Some(std::mem::take(&mut chat.history))
+                            }
+                            None => None,
+                        };
+                        let mut entries = Vec::<Entry>::new();
+                        let mut emit = |event: Event| {
+                            record(&mut entries, &event);
+                            let done = matches!(event, Event::Done { .. });
+                            if !done {
+                                let _ = events.send(event);
+                            }
                         };
                         let mut confirm = |action: &str, reason: &str, human_required: bool| {
                             confirmations.request(action, reason, human_required)
@@ -591,12 +680,29 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                             &config,
                             &sandbox,
                             client.as_ref(),
-                            &mut history,
+                            chat_history.as_mut().unwrap_or(&mut *connection_history),
                             Some(&mut confirm),
                             Some(&cancel),
                             &role,
                         )
                         .await;
+                        if let Some(mut chat) = chat {
+                            chat.history = chat_history.unwrap_or_default();
+                            chat.transcript.extend(entries);
+                            if let Err(error) = store.save_turn(&chat) {
+                                let _ = events.send(Event::Error {
+                                    message: format!("could not save the chat: {error}"),
+                                });
+                            }
+                        }
+                        // Sent after saving so the page can refresh the chat list.
+                        let _ = events.send(Event::Done {
+                            reason: if cancel.load(Ordering::Relaxed) {
+                                "cancelled".into()
+                            } else {
+                                "complete".into()
+                            },
+                        });
                     });
                 }));
             }
@@ -623,6 +729,33 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
     }
     drop(event_tx);
     let _ = writer.await;
+}
+
+/// Keep the readable parts of a turn for the saved transcript.
+fn record(entries: &mut Vec<Entry>, event: &Event) {
+    let (kind, text) = match event {
+        Event::ChatToken { text } => {
+            if let Some(last) = entries.last_mut()
+                && last.kind == "assistant"
+            {
+                last.text.push_str(text);
+                return;
+            }
+            ("assistant", text.clone())
+        }
+        Event::ToolCall { name, .. } => ("activity", name.clone()),
+        Event::ToolResult { text, .. } if text.starts_with("ERROR") => ("error", text.clone()),
+        Event::Error { message } => ("error", message.clone()),
+        Event::StepLimit { steps } => (
+            "error",
+            format!("Forge stopped after {steps} tool steps."),
+        ),
+        _ => return,
+    };
+    entries.push(Entry {
+        kind: kind.into(),
+        text,
+    });
 }
 
 pub async fn serve(config: Config, bind: &str, allow_lan: bool) -> Result<()> {
@@ -703,6 +836,9 @@ mod tests {
             risky_patterns: vec![],
             max_steps: 6,
             command_timeout: 5,
+            backend: "ollama".into(),
+            api_key: None,
+            project_instructions: String::new(),
         }
     }
 
@@ -726,6 +862,8 @@ mod tests {
         let sandbox =
             Sandbox::new(workspace.clone(), vec![workspace], vec![], true, None, None).unwrap();
         let state = AppState {
+            store: Arc::new(Store::new(root.join("data"))),
+            busy: Arc::new(tokio::sync::Semaphore::new(1)),
             config: Arc::new(config),
             sandbox: Arc::new(tokio::sync::RwLock::new(Arc::new(sandbox))),
             permissions_gate: Arc::new(tokio::sync::RwLock::new(())),
@@ -748,7 +886,7 @@ mod tests {
         let message: ClientMessage =
             serde_json::from_str(r#"{"type":"chat","text":"hello"}"#).unwrap();
         assert!(
-            matches!(message, ClientMessage::Chat { text, role } if text == "hello" && role == "agent")
+            matches!(message, ClientMessage::Chat { text, role, .. } if text == "hello" && role == "agent")
         );
         let message: ClientMessage =
             serde_json::from_str(r#"{"type":"confirm_response","id":"1","approved":true}"#)
@@ -921,6 +1059,65 @@ mod tests {
         .unwrap();
         assert!(saw_decline);
         assert!(keep.exists());
+        server.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn saved_chat_keeps_transcript_after_a_turn() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let (address, server) = start_test_server(
+            workspace,
+            vec![Ok(ChatResponse {
+                text: "hello back".into(),
+                calls: vec![],
+            })],
+        )
+        .await;
+        let client = reqwest::Client::new();
+        let base = format!("http://{address}");
+        let created: Value = client
+            .post(format!("{base}/api/chats"))
+            .json(&serde_json::json!({"project_id": null}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let id = created["id"].as_str().unwrap();
+        let (mut socket, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        let chat = serde_json::json!({"type":"chat","text":"hello","chat_id":id});
+        socket
+            .send(ClientWsMessage::Text(chat.to_string().into()))
+            .await
+            .unwrap();
+        while let Some(Ok(message)) = socket.next().await {
+            if message.to_text().unwrap().contains(r#""type":"done""#) {
+                break;
+            }
+        }
+        let saved: Value = client
+            .get(format!("{base}/api/chats/{id}"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(saved["title"], "hello");
+        assert_eq!(saved["transcript"][0]["kind"], "user");
+        assert_eq!(saved["transcript"][1]["text"], "hello back");
+
+        let cross_site = client
+            .post(format!("{base}/api/projects"))
+            .header("origin", "https://evil.example")
+            .json(&serde_json::json!({"name":"x"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(cross_site.status(), 403);
         server.abort();
     }
 

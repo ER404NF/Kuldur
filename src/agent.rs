@@ -157,7 +157,12 @@ pub async fn run_agent(
             });
             return "[cancelled]".into();
         }
-        let mut messages = vec![json!({"role":"system", "content":system_prompt()})];
+        let mut system = system_prompt();
+        if !config.project_instructions.is_empty() {
+            system.push_str("\n\nProject instructions from the user:\n");
+            system.push_str(&config.project_instructions);
+        }
+        let mut messages = vec![json!({"role":"system", "content":system})];
         messages.extend(history.iter().cloned());
         let messages = trim_messages(&messages, config.max_context_tokens);
         let tools = if should_offer_tools(user_message) {
@@ -327,6 +332,9 @@ mod tests {
             confirm_risky: true,
             risky_patterns: vec![],
             max_steps: 6,
+            backend: "ollama".into(),
+            api_key: None,
+            project_instructions: String::new(),
             command_timeout: 5,
         }
     }

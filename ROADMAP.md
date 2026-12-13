@@ -72,10 +72,19 @@ always-on listening.
       submit, login or download waits for the owner.
 - [x] Test hostile pages that request commands, writes or permission changes.
 - [ ] Save findings: works today through write_file into allowed folders; a dedicated note tool comes with M4.
-- [ ] Voice dictation: record in the workbench, transcribe locally (Whisper) into the
-      message box for review; audio never leaves the machine. Measure RAM first.
+- [~] Voice dictation: record in the workbench, transcribe locally (Whisper) into the
+      message box for review; audio never leaves the machine. Code is in place;
+      whisper.cpp and a model still need installing and a live test. Measure RAM first.
 
 Deliverable: safe, step-by-step local web research, with dictation.
+
+## Workbench redesign (2026-12-13)
+
+- [x] Sidebar with projects and saved chats; project instructions.
+- [x] Send and interrupt button, approval cards, activity panel, light/dark theme.
+- [x] Settings: permissions, memory/disk usage, model and voice.
+- [x] llama.cpp backend for hosting the model on another machine.
+- [ ] Owner walkthrough with the live model.
 
 ## M4 — Brain
 

@@ -9,7 +9,7 @@ use std::{
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
 use forge::{
-    agent::run_agent, config::Config, events::Event, factory::build_sandbox, model::Ollama,
+    agent::run_agent, config::Config, events::Event, factory::build_sandbox, model::{ChatClient, client_for},
 };
 use serde_json::Value;
 
@@ -118,7 +118,7 @@ async fn turn(
     text: &str,
     config: &Config,
     sandbox: &forge::sandbox::Sandbox,
-    client: &Ollama,
+    client: &dyn ChatClient,
     history: &mut Vec<Value>,
     role: Role,
 ) {
@@ -162,11 +162,14 @@ async fn main() -> Result<()> {
         println!("{}", sandbox.permissions.summary());
         return Ok(());
     }
-    let client = Ollama::new(&config)?;
+    let client = client_for(&config)?;
     let mut history = Vec::new();
     println!(
         "{DIM}model: {}  workspace: {}",
-        client.model_for(args.role.as_str()),
+        match args.role {
+            Role::Coder => &config.coder_model,
+            Role::Agent => &config.agent_model,
+        },
         config.workspace_dir.display()
     );
     println!(
@@ -182,7 +185,7 @@ async fn main() -> Result<()> {
             &args.task.join(" "),
             &config,
             &sandbox,
-            &client,
+            client.as_ref(),
             &mut history,
             args.role,
         )
@@ -201,7 +204,7 @@ async fn main() -> Result<()> {
             text.trim(),
             &config,
             &sandbox,
-            &client,
+            client.as_ref(),
             &mut history,
             args.role,
         )

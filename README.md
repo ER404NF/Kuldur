@@ -12,7 +12,10 @@ Ollama server.
 - M1.5: permissions, audit, tamper protection, decline block and taint — complete.
 - M2: local axum/WebSocket workbench, owner permissions editor and authenticated LAN
   opt-in — complete.
-- M3–M5: web research, Brain and approved skills — not implemented yet.
+- M3: web research in a visible browser Forge controls — implemented.
+- Workbench: saved chats, projects, settings, memory meters, interrupt — implemented.
+  Dictation needs whisper.cpp installed (see `docs/HANDOFF.md`).
+- M4–M6: Brain, approved skills and packaging — not implemented yet.
 
 The selected model is `huihui_ai/qwen3-coder-abliterated:30b`, an 18 GB MoE model
 with roughly 3B active parameters. It measured about 7–9 tokens/second on the target
@@ -30,6 +33,7 @@ Requirements:
 ```powershell
 # Build and test
 cargo test
+$env:CARGO_BUILD_JOBS = "1" # avoids compiler OOMs on lower-memory Windows machines
 cargo build --release
 
 # Run one task

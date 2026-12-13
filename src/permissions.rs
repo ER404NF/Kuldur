@@ -206,6 +206,9 @@ impl Permissions {
         let protected = [
             "config",
             "backend",
+            "data",
+            "tools",
+            "frontend",
             "logs",
             ".env",
             ".git/hooks",

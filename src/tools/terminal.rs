@@ -127,8 +127,17 @@ pub async fn run(
                 None if status.is_some() => break,
                 None => {}
             },
-            result = &mut wait => { status = result.ok().and_then(Result::ok); while let Ok(line) = rx.try_recv() { if let Some(emit) = emit.as_deref_mut() { emit(Event::TerminalOutput { text: line.clone() }); } chunks.push_str(&line); } break; },
-            _ = tokio::time::sleep_until(deadline), if status.is_none() => { timed_out = true; kill_tree(pid).await; status = (&mut wait).await.ok().and_then(Result::ok); while let Ok(line) = rx.try_recv() { chunks.push_str(&line); } break; }
+            // The process may exit just before the stdout/stderr pump tasks enqueue
+            // their final lines. Keep receiving until both pumps close the channel;
+            // an eager `try_recv` here made short commands intermittently lose output.
+            result = &mut wait, if status.is_none() => {
+                status = result.ok().and_then(Result::ok);
+            },
+            _ = tokio::time::sleep_until(deadline), if status.is_none() => {
+                timed_out = true;
+                kill_tree(pid).await;
+                status = (&mut wait).await.ok().and_then(Result::ok);
+            }
         }
     }
     let out = truncate_middle(chunks.trim().to_string());

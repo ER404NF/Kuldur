@@ -6,6 +6,7 @@ models:
   default: agent
 
 ollama:
+  # backend: ollama   # or llamacpp (llama-server, e.g. on the Mac mini)
   host: http://localhost:11434
   max_context_tokens: 8192        # single 30B model: ~7 tok/s at 8k, ~9 at 4k (docs/BENCHMARKS.md)
 

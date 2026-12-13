@@ -23,6 +23,12 @@ pub struct Config {
     pub risky_patterns: Vec<String>,
     pub max_steps: usize,
     pub command_timeout: u64,
+    /// "ollama" or "llamacpp" (llama-server's OpenAI-style API).
+    pub backend: String,
+    /// Key for a llama-server started with --api-key. Environment only.
+    pub api_key: Option<String>,
+    /// Set per turn from the chat's project.
+    pub project_instructions: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -49,6 +55,7 @@ struct Models {
 struct Ollama {
     host: Option<String>,
     max_context_tokens: Option<usize>,
+    backend: Option<String>,
 }
 #[derive(Debug, Default, Deserialize)]
 struct Paths {
@@ -126,7 +133,18 @@ impl Config {
                 .map(|p| rooted(root, p))
                 .collect()
         };
+        let backend = env_or(
+            "FORGE_BACKEND",
+            raw.ollama.backend.unwrap_or_else(|| "ollama".into()),
+        );
+        anyhow::ensure!(
+            matches!(backend.as_str(), "ollama" | "llamacpp"),
+            "backend must be \"ollama\" or \"llamacpp\""
+        );
         Ok(Self {
+            backend,
+            api_key: env::var("FORGE_MODEL_API_KEY").ok(),
+            project_instructions: String::new(),
             agent_model: env_or("AGENT_MODEL", raw.models.agent.unwrap_or_default()),
             coder_model: env_or("CODER_MODEL", raw.models.coder.unwrap_or_default()),
             embed_model: env_or(
