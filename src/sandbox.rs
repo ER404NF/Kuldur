@@ -233,6 +233,9 @@ impl Sandbox {
         if raw.starts_with("\\\\") || raw.starts_with("//") {
             bail!("UNC/device paths are not allowed: {raw}");
         }
+        if !cfg!(windows) && raw.contains(':') {
+            bail!("Windows drive-relative and alternate data stream paths are not allowed: {raw}");
+        }
         if cfg!(windows) {
             let bytes = raw.as_bytes();
             if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {

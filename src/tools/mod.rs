@@ -444,9 +444,14 @@ mod tests {
             .await
             .contains("exit code 3")
         );
+        let timeout_command = if cfg!(windows) {
+            "Start-Sleep 30"
+        } else {
+            "sleep 30"
+        };
         let out = dispatch(
             "run_command",
-            &json!({"command":"Start-Sleep 30"}),
+            &json!({"command": timeout_command}),
             &sb,
             None,
             None,
