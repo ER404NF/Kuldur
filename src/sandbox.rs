@@ -230,10 +230,10 @@ impl Sandbox {
         if raw.contains('\0') {
             bail!("null byte in path");
         }
+        if raw.starts_with("\\\\") || raw.starts_with("//") {
+            bail!("UNC/device paths are not allowed: {raw}");
+        }
         if cfg!(windows) {
-            if raw.starts_with("\\\\") || raw.starts_with("//") {
-                bail!("UNC/device paths are not allowed: {raw}");
-            }
             let bytes = raw.as_bytes();
             if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
                 if bytes.get(2).is_none_or(|b| *b != b'\\' && *b != b'/') {
