@@ -46,7 +46,8 @@ jobs:
   test:
     needs: prepare
     if: needs.prepare.outputs.publish == 'true'
-    runs-on: ubuntu-24.04
+    # The parity suite covers Windows junctions, drive paths, and PowerShell rules.
+    runs-on: windows-2022
     steps:
       - name: Enable SHA-256 repository support
         run: git config --global init.defaultObjectFormat sha256
