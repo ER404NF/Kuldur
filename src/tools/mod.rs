@@ -410,9 +410,14 @@ mod tests {
         let mut state = TurnState::default();
         let mut events = Vec::new();
         let mut emit = |event| events.push(event);
+        let command = if cfg!(windows) {
+            "Write-Output hello; (Get-Location).Path"
+        } else {
+            "printf 'hello\\n'; pwd"
+        };
         let out = dispatch(
             "run_command",
-            &json!({"command":"Write-Output hello; (Get-Location).Path"}),
+            &json!({"command": command}),
             &sb,
             Some(&mut emit),
             None,
