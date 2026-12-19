@@ -136,6 +136,7 @@ pub struct AppState {
     store: Arc<Store>,
     /// One model turn at a time across every window.
     busy: Arc<tokio::sync::Semaphore>,
+    setup_jobs: Arc<crate::setup::Jobs>,
 }
 
 impl AppState {
@@ -157,6 +158,7 @@ impl AppState {
             client,
             store: Arc::new(Store::new(root.join("data"))),
             busy: Arc::new(tokio::sync::Semaphore::new(1)),
+            setup_jobs: Arc::default(),
             allowed_origins: Arc::new(origins),
             root: Arc::new(root),
             auth,
@@ -378,6 +380,8 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
         .route("/api/library", get(api::library))
         .route("/api/info", get(api::info))
         .route("/api/usage", get(api::usage))
+        .route("/api/setup", get(api::setup_status))
+        .route("/api/setup/{id}", post(api::setup_start))
         .route("/api/update", get(api::check_update).post(api::install_update))
         .route("/api/chats", post(api::create_chat))
         .route(
@@ -888,6 +892,7 @@ mod tests {
         let state = AppState {
             store: Arc::new(Store::new(root.join("data"))),
             busy: Arc::new(tokio::sync::Semaphore::new(1)),
+            setup_jobs: Arc::default(),
             config: Arc::new(config),
             sandbox: Arc::new(tokio::sync::RwLock::new(Arc::new(sandbox))),
             permissions_gate: Arc::new(tokio::sync::RwLock::new(())),

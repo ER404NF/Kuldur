@@ -44,6 +44,8 @@ struct Args {
         help = "Auto-approve asks for this session; hard denials and tainted turns still require a human"
     )]
     yes: bool,
+    #[arg(long, help = "Check for missing models and offer to download them")]
+    setup: bool,
     #[arg(long, help = "Print effective permissions and exit")]
     permissions: bool,
     #[arg(long, value_enum, default_value_t = Role::Agent)]
@@ -169,6 +171,9 @@ async fn main() -> Result<()> {
         );
     }
     let config = Config::load(None)?;
+    if args.setup {
+        return forge::setup::run_cli(std::sync::Arc::new(config), PathBuf::from(forge::ROOT)).await;
+    }
     if args.serve {
         if args.open {
             let bind = args.bind.clone();

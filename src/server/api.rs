@@ -201,3 +201,22 @@ pub async fn transcribe(
         .map_err(bad)?;
     Ok(Json(json!({"text": text})))
 }
+
+pub async fn setup_status(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Value> {
+    authorize(&state, &headers)?;
+    let status = crate::setup::status(&state.config, &state.root).await;
+    Ok(Json(json!({"status": status, "job": state.setup_jobs.current()})))
+}
+
+pub async fn setup_start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Value> {
+    owner(&state, &headers)?;
+    state
+        .setup_jobs
+        .start(&id, state.config.clone(), state.root.as_ref().clone())
+        .map_err(bad)?;
+    Ok(Json(json!({})))
+}

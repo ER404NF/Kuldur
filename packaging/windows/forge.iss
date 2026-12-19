@@ -39,4 +39,4 @@ Name: "{userdesktop}\Forge"; Filename: "{app}\forge.exe"; Parameters: "--serve -
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
 
 [Run]
-Filename: "{app}\forge.exe"; Parameters: "--serve --open"; Description: "Launch Forge"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\forge.exe"; Parameters: "--serve --open"; Description: "Launch Kuldur (open Settings, then Setup, to download the models)"; Flags: nowait postinstall skipifsilent

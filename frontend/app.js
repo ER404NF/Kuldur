@@ -417,6 +417,9 @@
       $("#model-name").textContent = state.info.model.split("/").pop();
       $("#model-name").title = state.info.model;
       await Promise.all([refreshLibrary(), refreshUsage(), refreshMode(), checkUpdate(true)]);
+      api("/api/setup").then(({ status }) => {
+        if (status.items.some((i) => !i.installed && i.downloadable)) toast("Some models are missing. Open Settings, then Setup.");
+      }).catch(() => {});
     } catch (error) {
       setConnection("error", "Server unavailable");
       retry();
@@ -775,7 +778,8 @@
     if (page === "permissions") {
       permissionsStatus("");
       renderPermissions(await api("/api/permissions"));
-    } else if (page === "usage") await refreshUsage();
+    } else if (page === "setup") await renderSetup();
+    else if (page === "usage") await refreshUsage();
     else if (page === "updates") await checkUpdate();
     else if (page === "model") {
       state.info = await api("/api/info");
@@ -789,6 +793,37 @@
       $("#model-info").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v)]));
     }
   });
+
+  let setupTimer = null;
+  async function renderSetup() {
+    window.clearTimeout(setupTimer);
+    const { status, job } = await api("/api/setup");
+    const list = $("#setup-list");
+    list.textContent = "";
+    if (status.ollama_running === false) list.append(el("p", "error-text", "Ollama is not running. Install it from ollama.com/download and start it, then reopen this page."));
+    const running = job && !job.done;
+    status.items.forEach((item) => {
+      const row = el("div", "row");
+      const info = el("div");
+      info.append(el("strong", "", item.label), el("div", "note", `${item.size}. ${item.note}`));
+      row.append(info);
+      if (item.installed) row.append(el("span", "note", "Installed"));
+      else if (running && job.id === item.id) row.append(el("span", "note", `${job.status} ${Math.round(job.percent)}%`));
+      else if (item.downloadable) {
+        const button = el("button", "primary-button", "Download");
+        button.type = "button";
+        button.disabled = Boolean(running);
+        button.addEventListener("click", guard(async () => {
+          await api(`/api/setup/${item.id}`, { method: "POST" });
+          await renderSetup();
+        }));
+        row.append(button);
+      } else row.append(el("span", "note", "Missing"));
+      list.append(row);
+    });
+    if (job?.error) list.append(el("p", "error-text", job.error));
+    if (running) setupTimer = window.setTimeout(guard(renderSetup), 1000);
+  }
 
   function applyTheme(choice) {
     const dark = choice === "dark" || (choice === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);

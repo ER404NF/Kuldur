@@ -105,6 +105,7 @@
         <button type="button" data-page="general">General</button>
         <button type="button" data-page="permissions">Permissions</button>
         <button type="button" data-page="usage">Usage</button>
+        <button type="button" data-page="setup">Setup</button>
         <button type="button" data-page="model">Model and voice</button>
         <button type="button" data-page="updates">Updates</button>
       </nav>
@@ -146,6 +147,12 @@
           <h3>Usage</h3>
           <p class="note">Memory and disk on the machine running Kuldur.</p>
           <div id="usage-detail"></div>
+        </section>
+
+        <section data-view="setup" hidden>
+          <h3>Setup</h3>
+          <p class="note">Models Kuldur needs. Downloads start only when you press the button.</p>
+          <div id="setup-list"></div>
         </section>
 
         <section data-view="model" hidden>

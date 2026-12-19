@@ -7,6 +7,7 @@ pub mod model;
 pub mod permissions;
 pub mod sandbox;
 pub mod server;
+pub mod setup;
 pub mod store;
 pub mod system;
 pub mod tools;
