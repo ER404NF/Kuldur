@@ -33,6 +33,8 @@
     info: null,
     permissions: null,
     recorder: null,
+    runChatId: null,
+    parked: document.createElement("div"),
     editingProject: null,
     update: null,
   };
@@ -175,6 +177,14 @@
     return box;
   }
 
+  // A running turn belongs to one chat. While you look at another chat, its
+  // messages collect in a hidden container and come back when you return.
+  const away = () => state.running && state.chatId !== state.runChatId;
+  const home = () => (away() ? state.parked : thread);
+  function leaveRunChat() {
+    if (state.running && state.chatId === state.runChatId) state.parked.replaceChildren(...thread.childNodes);
+  }
+
   function addMessage(kind, text) {
     $("#welcome")?.remove();
     const node = el("div", `msg ${kind}`);
@@ -182,8 +192,8 @@
       node.source = text;
       markdown(node, text);
     } else node.textContent = kind === "activity" ? toolLabel(text) : text;
-    thread.append(node);
-    scrollToEnd();
+    home().append(node);
+    if (home() === thread) scrollToEnd();
     return node;
   }
 
@@ -229,7 +239,8 @@
     actions.append(decline, approve);
     card.append(actions);
     state.approvals.set(event.id, card);
-    thread.append(card);
+    home().append(card);
+    if (home() !== thread) toast("Another chat is waiting for your approval. Open it to answer.");
     $("#run-label").textContent = "Waiting for your approval…";
     scrollToEnd();
   }
@@ -302,6 +313,9 @@
   function setRunning(running) {
     state.running = running;
     if (!running) {
+      if (state.parked.childNodes.length) toast("Kuldur finished in another chat.");
+      state.parked.textContent = "";
+      state.runChatId = null;
       state.cancelling = false;
       state.assistant = null;
       state.approvals.forEach((card) => card.querySelector(".actions")?.replaceWith(el("p", "", "Declined.")));
@@ -310,6 +324,7 @@
     $("#run-state").hidden = !running;
     $("#run-label").textContent = "Working…";
     updateSend();
+    renderLibrary();
   }
 
   function send(payload) {
@@ -461,7 +476,11 @@
     const chats = $("#chat-list");
     chats.textContent = "";
     const shown = state.chats.filter((c) => !state.projectId || c.project_id === state.projectId);
-    shown.forEach((chat) => chats.append(sideItem(chat.title, chat.id === state.chatId, () => openChat(chat.id))));
+    shown.forEach((chat) => {
+      const item = sideItem(chat.title, chat.id === state.chatId, () => openChat(chat.id));
+      if (state.running && chat.id === state.runChatId) item.classList.add("running");
+      chats.append(item);
+    });
     const project = state.projects.find((p) => p.id === state.projectId);
     $("#chats-heading").textContent = project ? `Chats in ${project.name}` : "Recents";
     renderHeader();
@@ -514,13 +533,13 @@
   }
 
   function newChat() {
-    if (busy()) return;
     saveDraft();
+    leaveRunChat();
     state.chatId = null;
-    state.assistant = null;
+    if (!state.running) state.assistant = null;
     thread.textContent = "";
     thread.append(welcome());
-    clearActivity();
+    if (!state.running) clearActivity();
     renderLibrary();
     closeSidebarOnNarrow();
     showDraft();
@@ -528,21 +547,25 @@
   }
 
   function selectProject(id) {
-    if (busy()) return;
     state.projectId = state.projectId === id ? null : id;
     newChat();
   }
 
   const openChat = guard(async (id) => {
-    if (busy()) return;
-    const chat = await api(`/api/chats/${id}`);
+    if (id === state.chatId) return;
+    const returning = state.running && id === state.runChatId;
+    const chat = returning ? null : await api(`/api/chats/${id}`);
     saveDraft();
-    state.chatId = chat.id;
-    state.assistant = null;
+    leaveRunChat();
+    state.chatId = id;
+    if (!state.running) state.assistant = null;
     thread.textContent = "";
-    clearActivity();
-    chat.transcript.forEach((entry) => addMessage(entry.kind, entry.text));
-    if (!chat.transcript.length) thread.append(welcome());
+    if (!state.running) clearActivity();
+    if (returning) thread.replaceChildren(...state.parked.childNodes);
+    else {
+      chat.transcript.forEach((entry) => addMessage(entry.kind, entry.text));
+      if (!chat.transcript.length) thread.append(welcome());
+    }
     renderLibrary();
     closeSidebarOnNarrow();
     showDraft();
@@ -607,7 +630,11 @@
   let submitting = false;
   const submit = guard(async () => {
     const text = input.value.trim();
-    if (!text || !state.connected || state.running || submitting) return;
+    if (state.running && text) {
+      toast("Kuldur is busy with another message. Press Esc to interrupt it first.");
+      return;
+    }
+    if (!text || !state.connected || submitting) return;
     submitting = true;
     try {
       if (!state.chatId) {
@@ -619,11 +646,13 @@
       }
       state.assistant = null;
       if (send({ type: "chat", text, role: "agent", chat_id: state.chatId })) {
+        state.runChatId = state.chatId;
         addMessage("user", text);
         input.value = "";
         saveDraft();
         setRunning(true);
         resizeInput();
+        refreshLibrary();
       }
     } finally {
       submitting = false;

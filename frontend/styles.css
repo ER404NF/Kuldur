@@ -204,3 +204,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 }
 
 a.primary-button { text-decoration: none; border-radius: 8px; }
+
+.side-list li.running .open::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .side-list li.running .open::after { animation: none; } }
