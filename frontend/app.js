@@ -418,7 +418,13 @@
       $("#model-name").title = state.info.model;
       await Promise.all([refreshLibrary(), refreshUsage(), refreshMode(), checkUpdate(true)]);
       api("/api/setup").then(({ status }) => {
-        if (status.items.some((i) => !i.installed && i.downloadable)) toast("Some models are missing. Open Settings, then Setup.");
+        const missing = status.ollama_running === false || status.items.some((i) => !i.installed && i.downloadable);
+        if (!missing) return;
+        if (localStorage.getItem("kuldur-setup-seen")) toast("Some models are missing. Open Settings, then Setup.");
+        else {
+          localStorage.setItem("kuldur-setup-seen", "1");
+          openSettings("setup");
+        }
       }).catch(() => {});
     } catch (error) {
       setConnection("error", "Server unavailable");
@@ -800,7 +806,19 @@
     const { status, job } = await api("/api/setup");
     const list = $("#setup-list");
     list.textContent = "";
-    if (status.ollama_running === false) list.append(el("p", "error-text", "Ollama is not running. Install it from ollama.com/download and start it, then reopen this page."));
+    if (status.ollama_running === false) {
+      const box = el("div", "row");
+      box.append(el("span", "error-text", "Ollama is not running. Kuldur needs it to run the models."));
+      const link = el("a", "primary-button", "Get Ollama");
+      link.href = "https://ollama.com/download";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      const again = el("button", "ghost", "Check again");
+      again.type = "button";
+      again.addEventListener("click", guard(renderSetup));
+      box.append(link, again);
+      list.append(box);
+    }
     const running = job && !job.done;
     status.items.forEach((item) => {
       const row = el("div", "row");

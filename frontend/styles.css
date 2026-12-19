@@ -202,3 +202,5 @@ dd { margin: 0; overflow-wrap: anywhere; }
   .settings-nav { flex-direction: row; flex-wrap: wrap; }
   .settings-nav h2 { display: none; }
 }
+
+a.primary-button { text-decoration: none; border-radius: 8px; }
