@@ -35,7 +35,7 @@ impl Role {
 }
 
 #[derive(Debug, Parser)]
-#[command(name = "forge", about = "Local tool-using AI agent")]
+#[command(name = "kuldur", about = "Local tool-using AI agent")]
 struct Args {
     #[arg(help = "Task to run; omit for interactive chat")]
     task: Vec<String>,

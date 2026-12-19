@@ -1,4 +1,4 @@
-# Forge handoff
+# Kuldur handoff
 
 Current as of 2026-12-13. M1, M1.5, M2 and the M3 browser are committed
 (`17bef5b`). The workbench redesign below is in the working tree.
@@ -41,7 +41,7 @@ from the environment only.
 
 Put `whisper-cli.exe` (with its DLLs) and `ggml-base.bin` in `tools/whisper/`, or
 point `FORGE_WHISPER_CLI` and `FORGE_WHISPER_MODEL` at them. The browser records,
-converts to 16 kHz WAV and posts it to Forge; the text lands in the message box.
+converts to 16 kHz WAV and posts it to Kuldur; the text lands in the message box.
 The temporary WAV is deleted after transcription.
 
 ## Verify

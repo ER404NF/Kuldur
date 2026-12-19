@@ -57,7 +57,7 @@
     const response = await fetch(path, init);
     if (response.status === 401 && path !== "/api/login") {
       initialize();
-      throw new Error("Forge is locked. Unlock it and try again.");
+      throw new Error("Kuldur is locked. Unlock it and try again.");
     }
     if (!response.ok) throw new Error((await response.text()) || `request failed (${response.status})`);
     return response.status === 204 ? null : response.json();
@@ -357,7 +357,7 @@
         addMessage("error", event.message);
         break;
       case "step_limit":
-        addMessage("error", `Forge stopped after ${event.steps} tool steps.`);
+        addMessage("error", `Kuldur stopped after ${event.steps} tool steps.`);
         break;
       case "done":
         if (event.reason === "cancelled") addMessage("activity", "Interrupted");
@@ -480,7 +480,7 @@
   }
 
   function busy() {
-    if (state.running) toast("Wait for Forge to finish, or press Esc to interrupt.");
+    if (state.running) toast("Wait for Kuldur to finish, or press Esc to interrupt.");
     return state.running;
   }
 
@@ -657,7 +657,7 @@
     if (busy()) return;
     const current = await api("/api/permissions");
     const auto = !current.auto_approve;
-    if (auto && !window.confirm("Auto-approve lets Forge do things that normally ask you. Web-tainted turns and hard denials still ask or stop. Turn it on?")) return;
+    if (auto && !window.confirm("Auto-approve lets Kuldur do things that normally ask you. Web-tainted turns and hard denials still ask or stop. Turn it on?")) return;
     state.permissions = await api("/api/permissions", { method: "PUT", json: { ...current, auto_approve: auto } });
     showMode(state.permissions.auto_approve);
   });
@@ -746,7 +746,7 @@
       $("#install-update").hidden = !update.available;
       $("#update-notice").hidden = !update.available;
       $("#update-notice-label").textContent = update.available ? `Update ${update.latest}` : "Up to date";
-      status.textContent = update.available ? `Forge ${update.latest} is ready.` : "Forge is up to date.";
+      status.textContent = update.available ? `Kuldur ${update.latest} is ready.` : "Kuldur is up to date.";
     } catch (error) {
       if (!quiet) status.textContent = error.message;
     }
@@ -759,7 +759,7 @@
     $("#update-status").textContent = "Downloading and verifying the update…";
     try {
       await api("/api/update", { method: "POST" });
-      $("#update-status").textContent = "Update verified. Restarting Forge…";
+      $("#update-status").textContent = "Update verified. Restarting Kuldur…";
       button.textContent = "Restarting…";
     } catch (error) {
       button.disabled = false;
@@ -784,7 +784,7 @@
         ["Context", `${state.info.context_tokens} tokens`], ["Step limit", String(state.info.max_steps)],
         ["Command timeout", `${state.info.command_timeout} s`], ["Workspace", state.info.workspace],
         ["Dictation", state.info.voice ? "Ready (runs on this machine)" : "Not set up: tools/whisper needs whisper-cli and ggml-base.bin"],
-        ["Forge", state.info.version],
+        ["Kuldur", state.info.version],
       ];
       $("#model-info").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v)]));
     }
@@ -942,14 +942,14 @@
     if (!send({ type: "takeover", on })) return;
     takeover.setAttribute("aria-pressed", String(on));
     takeover.textContent = on ? "Give control back" : "Take over browser";
-    $("#takeover-note").textContent = on ? "You are in control. Forge is paused." : "Forge drives its own browser window.";
+    $("#takeover-note").textContent = on ? "You are in control. Kuldur is paused." : "Kuldur drives its own browser window.";
   });
 
   const theme = $("#theme");
-  theme.value = localStorage.getItem("forge-theme") || "system";
+  theme.value = localStorage.getItem("kuldur-theme") || "system";
   applyTheme(theme.value);
   theme.addEventListener("change", () => {
-    localStorage.setItem("forge-theme", theme.value);
+    localStorage.setItem("kuldur-theme", theme.value);
     applyTheme(theme.value);
   });
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(theme.value));

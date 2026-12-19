@@ -66,7 +66,7 @@ or UI disconnect fails closed.
   followed before authorization.
 - Containment checks require equality or a separator boundary; `workspace2` cannot
   match `workspace`.
-- Forge settings, Rust source/manifests, former backend path, logs and Git hooks are
+- Kuldur settings, Rust source/manifests, former backend path, logs and Git hooks are
   protected even if the project root is listed as an allowed folder.
 - Shell deletion is denied. Agent deletion uses the platform Trash API.
 - A decline blocks every later action that requires approval during that turn.

@@ -257,7 +257,7 @@ impl Sandbox {
         };
         let resolved = canonicalize_flexible(&candidate)?;
         if self.permissions.is_protected(&resolved) {
-            bail!("that path holds Forge's own settings, code or logs; {SETTINGS_ERROR}");
+            bail!("that path holds Kuldur's own settings, code or logs; {SETTINGS_ERROR}");
         }
         if !self.inside(&resolved) {
             bail!("path is outside the allowed directories: {raw}");
@@ -331,7 +331,7 @@ impl Sandbox {
             });
         if protected_name.is_match(command) || absolute_protected {
             return Verdict::deny(format!(
-                "the command names Forge's own settings, code or logs; {SETTINGS_ERROR}"
+                "the command names Kuldur's own settings, code or logs; {SETTINGS_ERROR}"
             ));
         }
         let delete = Regex::new(r"(?i)(^|[^\w./\\-])(?:rm|del|erase|rd|rmdir|ri|remove-item|unlink|shred|clear-content)($|[^\w.-])").unwrap();

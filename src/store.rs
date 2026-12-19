@@ -241,7 +241,7 @@ impl Store {
         self.write_chat(&chat)
     }
 
-    /// Like every other delete in Forge, this goes to the Recycle Bin/Trash.
+    /// Like every other delete in Kuldur, this goes to the Recycle Bin/Trash.
     pub fn delete_chat(&self, id: &str) -> Result<()> {
         let _guard = self.lock.lock().map_err(|_| anyhow!("store poisoned"))?;
         let path = self.chat_path(id)?;
@@ -259,8 +259,8 @@ mod tests {
         let tmp = tempdir().unwrap();
         let store = Store::new(tmp.path().join("data"));
         assert!(store.chats().unwrap().is_empty());
-        let project = store.create_project(" Forge ").unwrap();
-        assert_eq!(project.name, "Forge");
+        let project = store.create_project(" Kuldur ").unwrap();
+        assert_eq!(project.name, "Kuldur");
         let mut chat = store.create_chat(Some(project.id.clone())).unwrap();
         chat.transcript.push(Entry {
             kind: "user".into(),

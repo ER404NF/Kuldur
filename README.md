@@ -1,6 +1,6 @@
-# Forge
+# Kuldur
 
-Forge is a local, self-hosted AI agent for Windows and macOS. It chats, writes and
+Kuldur is a local, self-hosted AI agent for Windows and macOS. It chats, writes and
 runs code, manages files through owner-controlled permissions, and records every
 attempt in an audit log. The runtime is written in Rust and talks only to the local
 Ollama server.
@@ -12,7 +12,7 @@ Ollama server.
 - M1.5: permissions, audit, tamper protection, decline block and taint — complete.
 - M2: local axum/WebSocket workbench, owner permissions editor and authenticated LAN
   opt-in — complete.
-- M3: web research in a visible browser Forge controls — implemented.
+- M3: web research in a visible browser Kuldur controls — implemented.
 - Workbench: saved chats, projects, settings, memory meters, interrupt — implemented.
   Dictation needs whisper.cpp installed (see `docs/HANDOFF.md`).
 - M4–M6: Brain, approved skills and packaging — not implemented yet.
@@ -58,7 +58,7 @@ cargo build --release
 ## Releases and updates
 
 Pushing `main` with a version in `Cargo.toml` that has not been released starts the
-release workflow. It tests Forge, builds native Windows x64, macOS Apple Silicon,
+release workflow. It tests Kuldur, builds native Windows x64, macOS Apple Silicon,
 macOS Intel and Linux x64 binaries, creates installer/portable packages, publishes
 SHA-256 checksums and creates the matching GitHub Release. GitHub Pages deploys the
 version/download table from `site/`.
@@ -66,17 +66,17 @@ version/download table from `site/`.
 Release builds remember their GitHub repository. The workbench checks GitHub Releases
 at startup and under **Settings → Updates**. **Update and restart** downloads only the
 binary for the current OS/CPU, verifies it against `SHA256SUMS.txt`, replaces the
-running executable through a helper process and starts Forge with the same arguments.
+running executable through a helper process and starts Kuldur with the same arguments.
 Local builds can test another channel with `FORGE_UPDATE_REPOSITORY=owner/repository`.
 
 The macOS workflow creates `.pkg` installers, but public distribution without a
 Gatekeeper warning still requires your Apple Developer ID signing/notarization setup.
 
-The web server defaults to loopback and checks browser origins. Forge will not listen
+The web server defaults to loopback and checks browser origins. Kuldur will not listen
 on the LAN unless both `--allow-lan` and a 16+ character environment token are provided:
 
 ```powershell
-$env:FORGE_AUTH_TOKEN = Read-Host "Forge LAN token (16+ characters)" -MaskInput
+$env:FORGE_AUTH_TOKEN = Read-Host "Kuldur LAN token (16+ characters)" -MaskInput
 .\target\release\forge.exe --serve --bind 0.0.0.0:8765 --allow-lan
 ```
 

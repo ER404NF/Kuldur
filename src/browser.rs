@@ -1,4 +1,4 @@
-//! Forge's own visible browser, driven over the Chrome DevTools Protocol.
+//! Kuldur's own visible browser, driven over the Chrome DevTools Protocol.
 //!
 //! The browser runs with a dedicated profile (no owner logins), downloads are
 //! denied, and every page it shows is untrusted data. The owner can take over
@@ -87,7 +87,7 @@ pub fn allow_local_for_tests() {
 
 /// Only public http(s) pages may be opened. Loopback, private networks, link-local
 /// addresses and non-web schemes are refused so a web page can never steer the
-/// browser at Forge's own server, Ollama, or the owner's network.
+/// browser at Kuldur's own server, Ollama, or the owner's network.
 pub fn check_url(raw: &str) -> Result<String, String> {
     let url = raw.trim();
     let lower = url.to_ascii_lowercase();
@@ -578,7 +578,7 @@ pub async fn run(
                 let kind = info.get("kind").and_then(Value::as_str).unwrap_or("other");
                 let label = info.get("label").and_then(Value::as_str).unwrap_or("");
                 if info.get("sensitive").and_then(Value::as_bool) == Some(true) {
-                    deny = Some("password and payment fields are never filled by Forge; the owner must do that in the window".into());
+                    deny = Some("password and payment fields are never filled by Kuldur; the owner must do that in the window".into());
                 } else if info.get("download").and_then(Value::as_bool) == Some(true) {
                     deny = Some("downloads are not allowed".into());
                 } else if name == "browser_click" {

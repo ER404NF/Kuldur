@@ -1,4 +1,4 @@
-# Forge — Roadmap
+# Kuldur — Roadmap
 
 Legend: `[ ]` todo, `[~]` in progress, `[x]` done.
 
@@ -53,13 +53,13 @@ M1.5 are Rust-only.
 - [x] Restrict browser origins and require explicit opt-in plus token login before LAN
       exposure.
 
-Deliverable: chat with Forge and watch its work live.
+Deliverable: chat with Kuldur and watch its work live.
 
 ## M3 — Web research
 
-Decisions (2026-12-06): Forge drives its own visible Chrome/Edge window over the
+Decisions (2026-12-06): Kuldur drives its own visible Chrome/Edge window over the
 DevTools protocol (no OpenCLI). It uses a separate profile with none of the owner's
-logins. The owner can take over at any time. Forge runs one job at a time (the 30B
+logins. The owner can take over at any time. Kuldur runs one job at a time (the 30B
 model uses nearly all RAM); there are no background jobs, no spoken replies and no
 always-on listening.
 

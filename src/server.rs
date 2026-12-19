@@ -276,7 +276,7 @@ enum ClientMessage {
         chat_id: Option<String>,
     },
     Cancel,
-    /// Owner takes over (true) or returns (false) control of Forge's browser window.
+    /// Owner takes over (true) or returns (false) control of Kuldur's browser window.
     Takeover {
         on: bool,
     },
@@ -470,7 +470,7 @@ async fn put_permissions(
         .map_err(|_| {
             (
                 StatusCode::CONFLICT,
-                "wait for the active Forge turn to finish before saving permissions".into(),
+                "wait for the active Kuldur turn to finish before saving permissions".into(),
             )
         })?;
     let yaml = serde_yaml_ng::to_string(&document)
@@ -626,7 +626,7 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                 let role = if role == "coder" { "coder" } else { "agent" }.to_string();
                 let Ok(permit) = state.busy.clone().try_acquire_owned() else {
                     let _ = event_tx.send(Event::Error {
-                        message: "Forge is busy in another chat; one job runs at a time".into(),
+                        message: "Kuldur is busy in another chat; one job runs at a time".into(),
                     });
                     let _ = event_tx.send(Event::Done {
                         reason: "busy".into(),
@@ -772,7 +772,7 @@ fn record(entries: &mut Vec<Entry>, event: &Event) {
         Event::Error { message } => ("error", message.clone()),
         Event::StepLimit { steps } => (
             "error",
-            format!("Forge stopped after {steps} tool steps."),
+            format!("Kuldur stopped after {steps} tool steps."),
         ),
         _ => return,
     };
@@ -795,7 +795,7 @@ pub async fn serve(config: Config, bind: &str, allow_lan: bool) -> Result<()> {
     let root = runtime_root();
     let state = AppState::new(config, actual, root.clone(), auth)?;
     let frontend = root.join("frontend");
-    println!("Forge web UI: http://{actual}");
+    println!("Kuldur web UI: http://{actual}");
     axum::serve(listener, router(state, frontend))
         .await
         .context("web server failed")
@@ -983,7 +983,7 @@ mod tests {
         let (address, server) = start_test_server(
             workspace,
             vec![Ok(ChatResponse {
-                text: "hello from Forge".into(),
+                text: "hello from Kuldur".into(),
                 calls: vec![],
             })],
         )
@@ -1014,7 +1014,7 @@ mod tests {
         .unwrap();
         assert!(
             events.iter().any(
-                |event| matches!(event, Event::ChatToken { text } if text == "hello from Forge")
+                |event| matches!(event, Event::ChatToken { text } if text == "hello from Kuldur")
             )
         );
         assert!(matches!(events.last(), Some(Event::Done { reason }) if reason == "complete"));
@@ -1037,7 +1037,7 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let body = response.text().await.unwrap();
-        assert!(body.contains("<title>Forge</title>"));
+        assert!(body.contains("<title>Kuldur</title>"));
         assert!(body.contains("data-page=\"updates\""));
         server.abort();
     }

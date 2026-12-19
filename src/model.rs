@@ -248,7 +248,7 @@ impl LlamaCpp {
     }
 }
 
-/// Translate Forge's (Ollama-shaped) history into OpenAI messages, where tool
+/// Translate Kuldur's (Ollama-shaped) history into OpenAI messages, where tool
 /// calls carry ids and arguments are JSON text.
 pub fn to_openai_messages(messages: &[Value]) -> Vec<Value> {
     let mut waiting = std::collections::VecDeque::<String>::new();

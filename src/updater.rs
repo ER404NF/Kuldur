@@ -70,7 +70,7 @@ fn platform_asset() -> Option<&'static str> {
 
 fn client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
-        .user_agent(format!("Forge/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("Kuldur/{}", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(180))
         .build()?)
@@ -131,7 +131,7 @@ pub async fn download_and_launch() -> Result<UpdateInfo> {
     let current = Version::parse(env!("CARGO_PKG_VERSION"))?;
     let latest = version(&release.tag_name)?;
     if latest <= current {
-        bail!("Forge is already up to date")
+        bail!("Kuldur is already up to date")
     }
     let name = platform_asset().context("this operating system or CPU is not supported")?;
     let asset = release
@@ -224,7 +224,7 @@ pub fn finish_update(target: &Path, wait_pid: u32, restart_file: &Path) -> Resul
         std::thread::sleep(Duration::from_millis(100));
     }
     if process_exists(wait_pid) {
-        bail!("the previous Forge process did not exit")
+        bail!("the previous Kuldur process did not exit")
     }
     let staged = std::env::current_exe()?;
     let replacement = target.with_extension("forge-new");

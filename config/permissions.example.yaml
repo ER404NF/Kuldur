@@ -1,10 +1,10 @@
-# Forge permissions. Copy to config/permissions.yaml and edit it yourself.
+# Kuldur permissions. Copy to config/permissions.yaml and edit it yourself.
 # The agent CANNOT change this file. It is loaded once at startup; if anything
-# modifies it while Forge runs, the original is restored, the event is logged and
-# the action is refused. Restart Forge after you edit it.
+# modifies it while Kuldur runs, the original is restored, the event is logged and
+# the action is refused. Restart Kuldur after you edit it.
 #
 # Levels:  off = never   ask = needs your yes   allow = runs without asking
-# Without this file Forge falls back to: the workspace, brain and skills folders
+# Without this file Kuldur falls back to: the workspace, brain and skills folders
 # read/write = allow, delete = ask; terminal = allow; everything else off/ask.
 
 # When true, every "ask" is answered yes automatically - EXCEPT:

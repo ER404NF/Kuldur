@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Forge local AI assistant" />
-  <title>Forge</title>
+  <meta name="description" content="Kuldur local AI assistant" />
+  <title>Kuldur</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div id="app">
     <aside id="sidebar" aria-label="Chats and projects">
       <div class="side-head">
-        <span class="logo" aria-hidden="true">F</span>
-        <span class="logo-name">Forge</span>
+        <span class="logo" aria-hidden="true">K</span>
+        <span class="logo-name">Kuldur</span>
         <button id="hide-sidebar" class="icon" type="button" title="Hide sidebar" aria-label="Hide sidebar">⟨</button>
       </div>
       <button id="new-chat" class="side-item strong" type="button"><span class="side-glyph">＋</span>New chat</button>
@@ -52,7 +52,7 @@
       <footer class="composer-wrap">
         <div id="run-state" class="run-state" hidden><span class="spinner" aria-hidden="true"></span><span id="run-label">Working…</span><span class="hint">Esc to interrupt</span></div>
         <form id="composer">
-          <label class="sr-only" for="input">Message Forge</label>
+          <label class="sr-only" for="input">Message Kuldur</label>
           <textarea id="input" rows="1" maxlength="20000" placeholder="How can I help you today?" autocomplete="off"></textarea>
           <div class="composer-row">
             <button id="mode" class="chip-button" type="button" title="What happens when an action needs approval">Ask first</button>
@@ -67,7 +67,7 @@
             </button>
           </div>
         </form>
-        <p class="composer-note">Forge runs on your machines and can be wrong. Actions follow your permissions.</p>
+        <p class="composer-note">Kuldur runs on your machines and can be wrong. Actions follow your permissions.</p>
       </footer>
     </section>
 
@@ -78,7 +78,7 @@
         <button role="tab" aria-selected="false" data-tab="research" type="button">Research <span id="research-count" class="count"></span></button>
       </nav>
       <div id="panel-terminal" class="panel" role="tabpanel">
-        <p class="empty">Command output appears here while Forge works.</p>
+        <p class="empty">Command output appears here while Kuldur works.</p>
         <pre id="terminal-output"></pre>
       </div>
       <div id="panel-code" class="panel" role="tabpanel" hidden>
@@ -88,7 +88,7 @@
       <div id="panel-research" class="panel" role="tabpanel" hidden>
         <div class="research-bar">
           <button id="takeover" class="ghost" type="button" aria-pressed="false">Take over browser</button>
-          <span id="takeover-note">Forge drives its own browser window.</span>
+          <span id="takeover-note">Kuldur drives its own browser window.</span>
         </div>
         <p class="empty">Searches and opened pages are listed here step by step.</p>
         <div id="research-output"></div>
@@ -124,7 +124,7 @@
 
         <section data-view="permissions" hidden>
           <h3>Permissions</h3>
-          <p class="note">Only you can change these. Forge has no tool that can.</p>
+          <p class="note">Only you can change these. Kuldur has no tool that can.</p>
           <form id="permissions-form">
             <label class="row">Auto-approve actions that would normally ask
               <input id="auto-approve" type="checkbox" />
@@ -144,14 +144,14 @@
 
         <section data-view="usage" hidden>
           <h3>Usage</h3>
-          <p class="note">Memory and disk on the machine running Forge.</p>
+          <p class="note">Memory and disk on the machine running Kuldur.</p>
           <div id="usage-detail"></div>
         </section>
 
         <section data-view="model" hidden>
           <h3>Model and voice</h3>
           <dl id="model-info"></dl>
-          <p class="note">Change these in config/config.yaml and restart Forge.</p>
+          <p class="note">Change these in config/config.yaml and restart Kuldur.</p>
         </section>
 
         <section data-view="updates" hidden>
@@ -189,8 +189,8 @@
 
   <dialog id="login-dialog">
     <form id="login-form" class="card">
-      <h2>Unlock Forge</h2>
-      <p class="note">This Forge server is shared on your network. Enter its access token.</p>
+      <h2>Unlock Kuldur</h2>
+      <p class="note">This Kuldur server is shared on your network. Enter its access token.</p>
       <label>Access token<input id="login-token" type="password" minlength="16" autocomplete="current-password" required /></label>
       <p id="login-error" class="error-text" role="alert" hidden></p>
       <button class="primary-button" type="submit">Unlock</button>

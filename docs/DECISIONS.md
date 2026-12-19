@@ -28,4 +28,4 @@ Originally locked 2026-11-28; revised after the M0 benchmarks and the M1.5 desig
 8 GB VRAM + 16 GB RAM. The 30B runs ~60-70% on CPU and leaves almost no free RAM.
 "Self-improvement" = growing memory + skills, not changing weights.
 The terminal sandbox is a guard rail, not a security boundary: for real isolation,
-run Forge under a restricted OS user or a VM.
+run Kuldur under a restricted OS user or a VM.
