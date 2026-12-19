@@ -71,6 +71,16 @@ jobs:
         with:
           ref: main
       - uses: dtolnay/rust-toolchain@stable
+      - name: Build speech program (whisper.cpp v1.9.6, static, for dictation)
+        shell: pwsh
+        run: |
+          git -c init.defaultObjectFormat=sha1 clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp whisper-src
+          cmake -S whisper-src -B whisper-src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
+          cmake --build whisper-src/build --config Release --target whisper-cli
+          New-Item -ItemType Directory -Force whisper-bundle | Out-Null
+          $exe = Get-ChildItem whisper-src\build -Recurse -Filter whisper-cli.exe | Select-Object -First 1
+          if (-not $exe) { throw "whisper-cli.exe was not built" }
+          Copy-Item $exe.FullName whisper-bundle\whisper-cli.exe
       - name: Build
         shell: pwsh
         run: |
@@ -81,6 +91,8 @@ jobs:
           Copy-Item target\release\forge.exe package\forge.exe
           Copy-Item config\config.example.yaml package\config\config.example.yaml
           Copy-Item brain\README.md package\brain\README.md
+          New-Item -ItemType Directory -Force package\tools\whisper | Out-Null
+          Copy-Item whisper-bundle\whisper-cli.exe package\tools\whisper\whisper-cli.exe
           Copy-Item skills\README.md package\skills\README.md
           Compress-Archive -Path package\* -DestinationPath "dist\Forge-$version-windows-x64.zip"
       - name: Build Windows installer
@@ -113,16 +125,25 @@ jobs:
           ref: main
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: "${{ matrix.target }}" }
+      - name: Build speech program (whisper.cpp v1.9.6, static, for dictation)
+        run: |
+          set -euxo pipefail
+          git -c init.defaultObjectFormat=sha1 clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp whisper-src
+          cmake -S whisper-src -B whisper-src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DCMAKE_OSX_ARCHITECTURES="${{ matrix.arch }}" -DGGML_METAL_EMBED_LIBRARY=ON
+          cmake --build whisper-src/build --config Release --target whisper-cli -j 4
+          mkdir -p whisper-bundle
+          cp whisper-src/build/bin/whisper-cli whisper-bundle/whisper-cli
       - name: Build app and package
         run: |
           set -euxo pipefail
           version="$VERSION"
           cargo build --release --target "${{ matrix.target }}"
-          mkdir -p dist root/Applications/Forge.app/Contents/{MacOS,Resources/config,Resources/brain/vault,Resources/skills,Resources/workspace} scripts
+          mkdir -p dist root/Applications/Forge.app/Contents/{MacOS,Resources/config,Resources/brain/vault,Resources/skills,Resources/workspace,Resources/tools/whisper} scripts
           cp "target/${{ matrix.target }}/release/forge" "dist/forge-macos-${{ matrix.target == 'aarch64-apple-darwin' && 'aarch64' || 'x86_64' }}"
           cp "target/${{ matrix.target }}/release/forge" root/Applications/Forge.app/Contents/MacOS/forge
           cp config/config.example.yaml root/Applications/Forge.app/Contents/Resources/config/
           cp brain/README.md root/Applications/Forge.app/Contents/Resources/brain/
+          cp whisper-bundle/whisper-cli root/Applications/Forge.app/Contents/Resources/tools/whisper/
           cp skills/README.md root/Applications/Forge.app/Contents/Resources/skills/
           printf '%s\n' '#!/bin/sh' 'HERE="$(cd "$(dirname "$0")" && pwd)"' 'export FORGE_ROOT="$HERE/../Resources"' 'exec "$HERE/forge" --serve --open' > root/Applications/Forge.app/Contents/MacOS/ForgeLauncher
           chmod +x root/Applications/Forge.app/Contents/MacOS/*
@@ -145,15 +166,25 @@ jobs:
         with:
           ref: main
       - uses: dtolnay/rust-toolchain@stable
+      - name: Build speech program (whisper.cpp v1.9.6, static, for dictation)
+        run: |
+          set -euxo pipefail
+          git -c init.defaultObjectFormat=sha1 clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp whisper-src
+          cmake -S whisper-src -B whisper-src/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
+          cmake --build whisper-src/build --config Release --target whisper-cli -j 4
+          mkdir -p whisper-bundle
+          cp whisper-src/build/bin/whisper-cli whisper-bundle/whisper-cli
       - name: Build packages
         run: |
           set -euxo pipefail
           version="$VERSION"
           cargo build --release
-          mkdir -p dist deb/DEBIAN deb/opt/forge/{config,brain/vault,skills,workspace} deb/usr/share/applications portable/Forge/{config,brain/vault,skills,workspace}
+          mkdir -p dist deb/DEBIAN deb/opt/forge/{config,brain/vault,skills,workspace,tools/whisper} deb/usr/share/applications portable/Forge/{config,brain/vault,skills,workspace,tools/whisper}
           cp target/release/forge dist/forge-linux-x86_64
           cp target/release/forge deb/opt/forge/forge
           cp target/release/forge portable/Forge/forge
+          cp whisper-bundle/whisper-cli deb/opt/forge/tools/whisper/
+          cp whisper-bundle/whisper-cli portable/Forge/tools/whisper/
           cp config/config.example.yaml deb/opt/forge/config/
           cp config/config.example.yaml portable/Forge/config/
           cp brain/README.md deb/opt/forge/brain/
@@ -178,4 +209,4 @@ jobs:
         run: cd dist && sha256sum * > SHA256SUMS.txt
       - name: Publish GitHub Release
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Forge $VERSION" --generate-notes
+        run: gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Kuldur $VERSION" --generate-notes
