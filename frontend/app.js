@@ -493,8 +493,29 @@
     return state.running;
   }
 
+  // Unsent text is kept per chat (and per project for a new chat), also across reloads.
+  const draftKey = () => state.chatId || `new:${state.projectId || ""}`;
+  function readDrafts() {
+    try {
+      return JSON.parse(localStorage.getItem("kuldur-drafts") || "{}");
+    } catch {
+      return {};
+    }
+  }
+  function saveDraft() {
+    const drafts = readDrafts();
+    if (input.value) drafts[draftKey()] = input.value;
+    else delete drafts[draftKey()];
+    localStorage.setItem("kuldur-drafts", JSON.stringify(drafts));
+  }
+  function showDraft() {
+    input.value = readDrafts()[draftKey()] || "";
+    resizeInput();
+  }
+
   function newChat() {
     if (busy()) return;
+    saveDraft();
     state.chatId = null;
     state.assistant = null;
     thread.textContent = "";
@@ -502,6 +523,7 @@
     clearActivity();
     renderLibrary();
     closeSidebarOnNarrow();
+    showDraft();
     input.focus();
   }
 
@@ -514,6 +536,7 @@
   const openChat = guard(async (id) => {
     if (busy()) return;
     const chat = await api(`/api/chats/${id}`);
+    saveDraft();
     state.chatId = chat.id;
     state.assistant = null;
     thread.textContent = "";
@@ -522,6 +545,7 @@
     if (!chat.transcript.length) thread.append(welcome());
     renderLibrary();
     closeSidebarOnNarrow();
+    showDraft();
     scrollToEnd();
   });
 
@@ -587,12 +611,17 @@
     submitting = true;
     try {
       if (!state.chatId) {
+        const previous = draftKey();
         state.chatId = (await api("/api/chats", { method: "POST", json: { project_id: state.projectId } })).id;
+        const drafts = readDrafts();
+        delete drafts[previous];
+        localStorage.setItem("kuldur-drafts", JSON.stringify(drafts));
       }
       state.assistant = null;
       if (send({ type: "chat", text, role: "agent", chat_id: state.chatId })) {
         addMessage("user", text);
         input.value = "";
+        saveDraft();
         setRunning(true);
         resizeInput();
       }
@@ -958,7 +987,10 @@
       submit();
     }
   });
-  input.addEventListener("input", resizeInput);
+  input.addEventListener("input", () => {
+    resizeInput();
+    saveDraft();
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || $$("dialog").some((d) => d.open)) return;
     if (state.recorder) stopRecording(true);
