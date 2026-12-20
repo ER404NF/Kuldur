@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1640 512" role="img" aria-label="Kuldur">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#25201d"/><stop offset="1" stop-color="#0b0908"/></linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffa43f"/><stop offset="1" stop-color="#f2521a"/></linearGradient>
+    <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffaf1"/><stop offset="1" stop-color="#e4d8c3"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <clipPath id="tile"><rect width="512" height="512" rx="116"/></clipPath>
+    <!-- right half of the wolf; the left half is its mirror -->
+    <path id="half" d="M256 150 C288 152 314 142 332 124 L378 52 C402 92 412 140 406 184 L436 216 L398 230 L420 268 L376 272 C360 300 346 322 332 344 C318 368 306 392 298 414 C293 430 280 442 256 442Z" stroke="#f1e8d8" stroke-width="2" stroke-linejoin="round"/>
+    <path id="ear" d="M346 100 C368 118 378 150 376 182 C360 164 344 142 334 124Z"/>
+    <path id="eye" d="M286 252 L354 220 C357 238 332 264 296 264Z"/>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect x="1.5" y="1.5" width="509" height="509" rx="114.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <circle cx="256" cy="268" r="188" fill="url(#sun)"/>
+
+  <g fill="url(#fur)">
+    <use href="#half"/>
+    <use href="#half" transform="translate(512 0) scale(-1 1)"/>
+  </g>
+  <g fill="#1a1310">
+    <use href="#ear"/><use href="#ear" transform="translate(512 0) scale(-1 1)"/>
+    <use href="#eye"/><use href="#eye" transform="translate(512 0) scale(-1 1)"/>
+    <path d="M249 162 H263 L256 240Z"/>
+    <path d="M230 404 Q256 392 282 404 Q277 430 256 438 Q235 430 230 404Z"/>
+  </g>
+<text x="590" y="332" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="196" font-weight="700" letter-spacing="20" fill="#1d1a18">KULDUR</text></svg>

@@ -389,7 +389,7 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
         .route("/api/models/pull", post(api::models_pull))
         .route("/api/models/delete", post(api::models_delete))
         .route("/api/models/unload", post(api::models_unload))
-        .route("/api/browser", get(api::browser_status))
+        .route("/api/browser", get(api::browser_status).put(api::browser_set_path))
         .route("/api/browser/open", post(api::browser_open))
         .route("/api/memory/apps", get(api::memory_apps))
         .route("/api/memory/close", post(api::memory_close))

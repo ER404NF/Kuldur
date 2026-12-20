@@ -1275,8 +1275,9 @@
     try {
       const status = await api("/api/browser");
       showTakeover(status.takeover);
+      renderBrowserProgram(status);
       note.textContent = !status.available
-        ? "No Chrome or Edge was found. Install one, or set KULDUR_BROWSER to its path."
+        ? "No browser program is set. Choose one under Browser program below."
         : status.takeover
           ? "You are in control. Kuldur is paused."
           : status.open
@@ -1285,6 +1286,33 @@
     } catch {
       note.textContent = "Could not read the browser state.";
     }
+  }
+
+  function renderBrowserProgram(status) {
+    const body = $("#browser-program-body");
+    body.textContent = "";
+    if (!status.available) $("#browser-program").open = true;
+    body.append(el("p", "note", status.executable ? `Using: ${status.executable}` : "None found yet."));
+    const save = async (path) => {
+      await api("/api/browser", { method: "PUT", json: { path } });
+      await syncBrowser();
+    };
+    status.candidates.forEach((c) => {
+      const row = el("div", "row");
+      row.append(el("span", "", `${c.label}`));
+      const use = button(c.path === status.executable ? "In use" : "Use this", "ghost", () => save(c.path));
+      use.disabled = c.path === status.executable;
+      row.append(use);
+      body.append(row);
+    });
+    const custom = el("div", "row");
+    const field = el("input");
+    field.type = "text";
+    field.placeholder = "Full path to any Chromium-based browser";
+    custom.append(field, button("Save", "primary-button", () => save(field.value)));
+    body.append(custom);
+    body.append(button("Use automatic detection", "ghost", () => save(null)));
+    body.append(el("p", "note", "Fury: choose its browser engine here if it is listed. Kuldur opens it as a plain browser with its own profile; Fury's per-profile fingerprints and proxies only apply to profiles Fury itself opens."));
   }
   $("#open-browser").addEventListener("click", guard(async () => {
     await api("/api/browser/open", { method: "POST" });

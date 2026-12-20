@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Kuldur local AI assistant" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <title>Kuldur</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -11,7 +12,7 @@
   <div id="app">
     <aside id="sidebar" aria-label="Chats and projects">
       <div class="side-head">
-        <span class="logo" aria-hidden="true">K</span>
+        <img class="logo" src="/logo.svg" alt="" width="26" height="26" />
         <span class="logo-name">Kuldur</span>
         <button id="hide-sidebar" class="icon" type="button" title="Hide sidebar" aria-label="Hide sidebar">⟨</button>
       </div>
@@ -97,6 +98,10 @@
           <button id="takeover" class="ghost" type="button" aria-pressed="false">Take over browser</button>
           <span id="takeover-note">Kuldur drives its own browser window.</span>
         </div>
+        <details id="browser-program" class="browser-program">
+          <summary>Browser program</summary>
+          <div id="browser-program-body"></div>
+        </details>
         <p class="empty">Searches and opened pages are listed here step by step.</p>
         <div id="research-output"></div>
       </div>

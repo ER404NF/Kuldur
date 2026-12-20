@@ -356,6 +356,8 @@ pub async fn browser_status(State(state): State<AppState>, headers: HeaderMap) -
     authorize(&state, &headers)?;
     Ok(Json(json!({
         "available": crate::browser::available(),
+        "executable": crate::browser::executable().map(|p| p.display().to_string()),
+        "candidates": crate::browser::candidates().into_iter().map(|(label, path)| json!({"label": label, "path": path.display().to_string()})).collect::<Vec<_>>(),
         "open": crate::browser::is_open().await,
         "takeover": crate::browser::takeover_active(),
     })))
@@ -367,4 +369,19 @@ pub async fn browser_open(State(state): State<AppState>, headers: HeaderMap) -> 
         .await
         .map_err(|e| bad(anyhow::anyhow!(e)))?;
     Ok(Json(json!({"open": true})))
+}
+
+#[derive(Deserialize)]
+pub struct BrowserPath {
+    path: Option<String>,
+}
+
+pub async fn browser_set_path(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<BrowserPath>,
+) -> ApiResult<Value> {
+    owner(&state, &headers)?;
+    crate::browser::set_executable(request.path.as_deref()).map_err(|e| bad(anyhow::anyhow!(e)))?;
+    Ok(Json(json!({})))
 }

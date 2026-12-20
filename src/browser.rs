@@ -337,6 +337,71 @@ struct Session {
     current: usize,
 }
 
+fn browser_settings_file() -> PathBuf {
+    PathBuf::from("data").join("browser.json")
+}
+
+/// The browser program the owner chose in Settings, if it still exists.
+fn saved_executable() -> Option<PathBuf> {
+    let text = std::fs::read_to_string(browser_settings_file()).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let path = PathBuf::from(value.get("path")?.as_str()?);
+    path.is_file().then_some(path)
+}
+
+/// Owner choice: drive this program (any Chromium-based browser). `None` goes back to detection.
+pub fn set_executable(path: Option<&str>) -> Result<(), String> {
+    let file = browser_settings_file();
+    let Some(path) = path.map(|p| p.trim().trim_matches('"')).filter(|p| !p.is_empty()) else {
+        let _ = std::fs::remove_file(file);
+        return Ok(());
+    };
+    let path = PathBuf::from(path);
+    if !path.is_file() {
+        return Err("that file does not exist".into());
+    }
+    std::fs::create_dir_all("data").map_err(|e| e.to_string())?;
+    std::fs::write(file, json!({"path": path.display().to_string()}).to_string())
+        .map_err(|e| format!("could not save: {e}"))
+}
+
+/// Chromium-based browsers found on this machine, with Fury's engine last.
+pub fn candidates() -> Vec<(String, PathBuf)> {
+    let mut list: Vec<(&str, PathBuf)> = Vec::new();
+    let mut add = |label: &'static str, paths: &[&str]| {
+        if let Some(found) = paths.iter().map(PathBuf::from).find(|p| p.is_file()) {
+            list.push((label, found));
+        }
+    };
+    if cfg!(windows) {
+        add("Microsoft Edge", &[r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]);
+        add("Google Chrome", &[r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"]);
+        add("Brave", &[r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"]);
+    } else if cfg!(target_os = "macos") {
+        add("Google Chrome", &["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]);
+        add("Microsoft Edge", &["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]);
+        add("Brave", &["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"]);
+        add("Arc", &["/Applications/Arc.app/Contents/MacOS/Arc"]);
+        add("Vivaldi", &["/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"]);
+        add("Chromium", &["/Applications/Chromium.app/Contents/MacOS/Chromium"]);
+    } else {
+        add("Google Chrome", &["/usr/bin/google-chrome"]);
+        add("Chromium", &["/usr/bin/chromium", "/usr/bin/chromium-browser"]);
+        add("Microsoft Edge", &["/usr/bin/microsoft-edge"]);
+        add("Brave", &["/usr/bin/brave-browser"]);
+    }
+    let mut list: Vec<(String, PathBuf)> = list.into_iter().map(|(l, p)| (l.to_string(), p)).collect();
+    if cfg!(windows)
+        && let Ok(appdata) = std::env::var("APPDATA")
+    {
+        let fury = PathBuf::from(appdata).join("Fury").join("core.bundle").join("Fury").join("chrome.exe");
+        if fury.is_file() {
+            list.push(("Fury browser engine".to_string(), fury));
+        }
+    }
+    list
+}
+
 fn browser_executable() -> Option<PathBuf> {
     if let Ok(custom) = std::env::var("KULDUR_BROWSER") {
         let path = PathBuf::from(custom);
@@ -344,28 +409,12 @@ fn browser_executable() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let candidates: &[&str] = if cfg!(windows) {
-        &[
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        ]
-    } else if cfg!(target_os = "macos") {
-        &[
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-            "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        ]
-    } else {
-        &[
-            "/usr/bin/google-chrome",
-            "/usr/bin/chromium",
-            "/usr/bin/chromium-browser",
-            "/usr/bin/microsoft-edge",
-        ]
-    };
-    candidates.iter().map(PathBuf::from).find(|p| p.exists())
+    saved_executable().or_else(|| candidates().into_iter().next().map(|(_, p)| p))
+}
+
+/// The program Kuldur would use right now.
+pub fn executable() -> Option<PathBuf> {
+    browser_executable()
 }
 
 fn profile_dir() -> PathBuf {
@@ -375,7 +424,7 @@ fn profile_dir() -> PathBuf {
 }
 
 async fn launch(profile: &Path) -> Result<Session, String> {
-    let exe = browser_executable().ok_or("no Chrome or Edge installation found (set KULDUR_BROWSER to its path)")?;
+    let exe = browser_executable().ok_or("no Chromium-based browser found. Open the Research tab and choose one under Browser program (Chrome, Edge, Brave, Arc, or the Fury browser)")?;
     std::fs::create_dir_all(profile).map_err(|e| format!("cannot create browser profile: {e}"))?;
     // Chrome and Edge quit at once when the profile folder is a relative path.
     let profile = &dunce::canonicalize(profile).map_err(|e| format!("cannot resolve browser profile: {e}"))?;

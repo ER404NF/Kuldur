@@ -59,7 +59,7 @@ input[type="text"], input[type="password"], select, textarea { background: var(-
 #sidebar { display: flex; flex-direction: column; gap: 4px; min-height: 0; padding: 10px; background: var(--side); border-right: 1px solid var(--border); }
 .side-head { display: flex; align-items: center; gap: 8px; padding: 2px 4px 8px; }
 .side-head .icon { margin-left: auto; }
-.logo { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--accent); color: var(--accent-text); font-weight: 700; }
+.logo { width: 26px; height: 26px; border-radius: 8px; }
 .logo-name { font: 600 18px var(--serif); }
 .side-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; text-align: left; }
 .side-item.strong { font-weight: 600; }
@@ -222,3 +222,7 @@ a.primary-button { text-decoration: none; border-radius: 8px; }
 .app-line .grow { flex: 1; }
 #models-body h4 { margin: 20px 0 6px; }
 #models-body select, #models-body input[type="text"] { min-width: 0; max-width: 60%; }
+
+.browser-program { margin: 8px 0 12px; font-size: 13px; }
+.browser-program summary { cursor: pointer; color: var(--muted); }
+.browser-program input[type="text"] { min-width: 0; flex: 1; }
