@@ -63,7 +63,7 @@ struct Args {
         help = "Explicitly permit a non-loopback bind; requires KULDUR_AUTH_TOKEN"
     )]
     allow_lan: bool,
-    #[arg(long, requires = "serve", help = "Open the workbench in the default browser")]
+    #[arg(long, requires = "serve", help = "Open the workbench in its own app window; closing the window quits")]
     open: bool,
     #[arg(long, hide = true)]
     finish_update: Option<PathBuf>,
@@ -183,14 +183,34 @@ async fn main() -> Result<()> {
                     .replace("0.0.0.0", "127.0.0.1")
                     .replace("[::]", "[::1]");
                 let url = format!("http://{host}");
-                #[cfg(windows)]
-                let _ = std::process::Command::new("cmd")
-                    .args(["/C", "start", "", &url])
-                    .spawn();
-                #[cfg(target_os = "macos")]
-                let _ = std::process::Command::new("open").arg(&url).spawn();
-                #[cfg(all(unix, not(target_os = "macos")))]
-                let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                // Desktop style: its own window. Fall back to the default browser.
+                if !kuldur::browser::open_app_window(&url) {
+                    #[cfg(windows)]
+                    let _ = std::process::Command::new("cmd")
+                        .args(["/C", "start", "", &url])
+                        .spawn();
+                    #[cfg(target_os = "macos")]
+                    let _ = std::process::Command::new("open").arg(&url).spawn();
+                    #[cfg(all(unix, not(target_os = "macos")))]
+                    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                    return;
+                }
+                // Closing the window quits Kuldur, like any desktop program.
+                let mut seen = false;
+                let mut gone_for = 0u32;
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    if kuldur::server::ui_connections() > 0 {
+                        seen = true;
+                        gone_for = 0;
+                    } else if seen {
+                        gone_for += 1;
+                        if gone_for >= 10 {
+                            kuldur::browser::shutdown().await;
+                            std::process::exit(0);
+                        }
+                    }
+                }
             });
         }
         return kuldur::server::serve(config, &args.bind, args.allow_lan).await;

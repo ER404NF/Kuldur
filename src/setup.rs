@@ -104,6 +104,58 @@ impl Jobs {
     }
 }
 
+impl Jobs {
+    /// Download any model by name (owner's choice from the Models page).
+    pub fn start_pull(self: &Arc<Self>, name: &str, config: Arc<Config>) -> Result<()> {
+        crate::models::valid_name(name)?;
+        if config.backend != "ollama" {
+            bail!("models are managed by the llama.cpp server, not by Kuldur");
+        }
+        if self.current().is_some_and(|j| !j.done) {
+            bail!("another download is already running");
+        }
+        self.set(Job {
+            id: format!("model:{name}"),
+            status: "Starting".into(),
+            ..Job::default()
+        });
+        let jobs = self.clone();
+        let name = name.to_string();
+        tokio::spawn(async move {
+            let result = pull(&jobs, &config.ollama_host, &name).await;
+            jobs.update(|job| {
+                job.done = true;
+                match result {
+                    Ok(()) => {
+                        job.percent = 100.0;
+                        job.status = "Finished".into();
+                    }
+                    Err(error) => {
+                        job.status = "Failed".into();
+                        job.error = Some(error.to_string());
+                    }
+                }
+            });
+        });
+        Ok(())
+    }
+}
+
+/// Remove a model from Ollama's disk store.
+pub async fn delete_model(host: &str, name: &str) -> Result<()> {
+    crate::models::valid_name(name)?;
+    let response = http(Duration::from_secs(30))?
+        .delete(format!("{}/api/delete", host.trim_end_matches('/')))
+        .json(&json!({"model": name}))
+        .send()
+        .await
+        .context("Ollama is not running")?;
+    if !response.status().is_success() {
+        bail!("Ollama could not remove it: {}", response.text().await.unwrap_or_default().chars().take(200).collect::<String>());
+    }
+    Ok(())
+}
+
 pub fn whisper_folder(root: &Path) -> PathBuf {
     root.join("tools").join("whisper")
 }
@@ -115,7 +167,7 @@ fn http(timeout: Duration) -> Result<reqwest::Client> {
         .build()?)
 }
 
-async fn installed_models(host: &str) -> Option<Vec<String>> {
+pub async fn installed_models(host: &str) -> Option<Vec<String>> {
     let client = http(Duration::from_secs(3)).ok()?;
     let body: Value = client
         .get(format!("{}/api/tags", host.trim_end_matches('/')))
@@ -134,7 +186,7 @@ async fn installed_models(host: &str) -> Option<Vec<String>> {
     )
 }
 
-fn has_model(installed: &[String], wanted: &str) -> bool {
+pub fn has_model(installed: &[String], wanted: &str) -> bool {
     let wanted = wanted.strip_suffix(":latest").unwrap_or(wanted);
     installed
         .iter()

@@ -208,3 +208,17 @@ a.primary-button { text-decoration: none; border-radius: 8px; }
 .side-list li.running .open::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .side-list li.running .open::after { animation: none; } }
+
+/* models and memory */
+.model-pick { padding: 3px 8px; border-radius: 8px; font-size: 12px; max-width: 110px; }
+.model-card { padding: 10px 0; border-top: 1px solid var(--border, rgba(128,128,128,.25)); display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+.model-card .meta { min-width: 0; }
+.model-card strong { overflow-wrap: anywhere; }
+.badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: rgba(128,128,128,.18); }
+.badge.fast { background: rgba(60,160,90,.22); }
+.badge.slow { background: rgba(200,150,40,.25); }
+.badge.too_big { background: rgba(200,70,70,.22); }
+.app-line { display: flex; gap: 10px; align-items: center; padding: 4px 0; }
+.app-line .grow { flex: 1; }
+#models-body h4 { margin: 20px 0 6px; }
+#models-body select, #models-body input[type="text"] { min-width: 0; max-width: 60%; }

@@ -64,6 +64,7 @@ pub fn takeover_active() -> bool {
 /// Close the browser window (used on shutdown and in tests).
 pub async fn shutdown() {
     if let Some(mut session) = SESSION.lock().await.take() {
+        let _ = tokio::time::timeout(Duration::from_secs(3), session.cdp.call("Browser.close", json!({}), None)).await;
         #[cfg(windows)]
         if let Some(pid) = session.child.id() {
             // Kill the whole process tree so no helper process outlives the window.
@@ -76,6 +77,70 @@ pub async fn shutdown() {
         }
         let _ = session.child.kill().await;
     }
+}
+
+/// Open the workbench in its own app window (no tabs or address bar), the way
+/// a desktop program looks. Uses its own profile so it never touches the
+/// owner's everyday browser. Returns false when no Chrome or Edge exists.
+pub fn open_app_window(url: &str) -> bool {
+    let Some(exe) = browser_executable() else {
+        return false;
+    };
+    let profile = std::env::var("KULDUR_APP_PROFILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("data").join("app-profile"));
+    if std::fs::create_dir_all(&profile).is_err() {
+        return false;
+    }
+    let Ok(profile) = dunce::canonicalize(&profile) else {
+        return false;
+    };
+    std::process::Command::new(exe)
+        .arg(format!("--app={url}"))
+        .arg(format!("--user-data-dir={}", profile.display()))
+        .args(["--window-size=1320,860", "--no-first-run", "--no-default-browser-check", "--disable-sync"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
+/// Whether a Chrome or Edge installation was found.
+pub fn available() -> bool {
+    browser_executable().is_some()
+}
+
+/// Whether Kuldur's browser window is open. A running browser call counts as open.
+pub async fn is_open() -> bool {
+    match tokio::time::timeout(Duration::from_millis(400), SESSION.lock()).await {
+        Ok(guard) => match guard.as_ref() {
+            Some(session) => session.alive().await,
+            None => false,
+        },
+        Err(_) => true,
+    }
+}
+
+/// Owner action: open Kuldur's browser window, or bring it to the front.
+pub async fn open_window() -> Result<(), String> {
+    let mut guard = SESSION.lock().await;
+    let dead = match guard.as_ref() {
+        Some(session) => !session.alive().await,
+        None => false,
+    };
+    if dead {
+        *guard = None;
+    }
+    match guard.as_mut() {
+        Some(session) => {
+            if let Ok(id) = session.session_id() {
+                let _ = session.cdp.call("Page.bringToFront", json!({}), Some(&id)).await;
+            }
+        }
+        None => *guard = Some(launch(&profile_dir()).await?),
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -312,6 +377,8 @@ fn profile_dir() -> PathBuf {
 async fn launch(profile: &Path) -> Result<Session, String> {
     let exe = browser_executable().ok_or("no Chrome or Edge installation found (set KULDUR_BROWSER to its path)")?;
     std::fs::create_dir_all(profile).map_err(|e| format!("cannot create browser profile: {e}"))?;
+    // Chrome and Edge quit at once when the profile folder is a relative path.
+    let profile = &dunce::canonicalize(profile).map_err(|e| format!("cannot resolve browser profile: {e}"))?;
     let port_file = profile.join("DevToolsActivePort");
     let _ = std::fs::remove_file(&port_file);
     let mut command = Command::new(exe);
@@ -339,7 +406,7 @@ async fn launch(profile: &Path) -> Result<Session, String> {
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    let endpoint = endpoint.ok_or("the browser did not open its control port in time")?;
+    let endpoint = endpoint.ok_or("the browser did not open its control port in time (is another window already using Kuldur's browser profile?)")?;
     let cdp = Cdp::connect(&endpoint).await?;
     // Downloads are never allowed in M3.
     let _ = cdp
@@ -351,6 +418,14 @@ async fn launch(profile: &Path) -> Result<Session, String> {
 }
 
 impl Session {
+    /// Ask the browser itself. On Windows the process we started can exit after
+    /// handing over to the real browser, so its handle says nothing.
+    async fn alive(&self) -> bool {
+        tokio::time::timeout(Duration::from_secs(3), self.cdp.call("Browser.getVersion", json!({}), None))
+            .await
+            .is_ok_and(|reply| reply.is_ok())
+    }
+
     async fn attach(&mut self, target: String) -> Result<(), String> {
         let attached = self
             .cdp
@@ -623,7 +698,7 @@ pub async fn run(
         }
     }
     let session = guard.as_mut().expect("session just created");
-    if let Ok(Some(_)) = session.child.try_wait() {
+    if !session.alive().await {
         *guard = None;
         return refuse("error", "the browser window was closed; run the command again to reopen it");
     }

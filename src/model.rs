@@ -87,8 +87,11 @@ impl Ollama {
         })
     }
 
-    pub fn model_for(&self, role: &str) -> &str {
-        if role == "coder" {
+    pub fn model_for<'a>(&'a self, role: &'a str) -> &'a str {
+        // The server picks a model per message and passes it as "model:<name>".
+        if let Some(name) = role.strip_prefix("model:") {
+            name
+        } else if role == "coder" {
             &self.coder_model
         } else {
             &self.agent_model

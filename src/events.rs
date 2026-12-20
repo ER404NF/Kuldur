@@ -33,6 +33,11 @@ pub enum Event {
         detail: String,
         text: String,
     },
+    /// Which model answers this message, and why that size was picked.
+    ModelChoice {
+        tier: String,
+        model: String,
+    },
     Error {
         message: String,
     },

@@ -286,6 +286,7 @@
   function selectTab(name) {
     $$("#tabs button").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.tab === name)));
     ["terminal", "code", "research"].forEach((view) => ($(`#panel-${view}`).hidden = view !== name));
+    if (name === "research") syncBrowser();
   }
 
   function openWork(open) {
@@ -368,6 +369,9 @@
       case "confirm_request":
         showApproval(event);
         break;
+      case "model_choice":
+        addMessage("activity", `${event.tier} model: ${event.model.split("/").pop()}`);
+        break;
       case "error":
         addMessage("error", event.message);
         break;
@@ -431,7 +435,12 @@
       state.info = await api("/api/info");
       $("#model-name").textContent = state.info.model.split("/").pop();
       $("#model-name").title = state.info.model;
-      await Promise.all([refreshLibrary(), refreshUsage(), refreshMode(), checkUpdate(true)]);
+      if (state.info.backend === "ollama") {
+        $("#model-pick").hidden = false;
+        $("#model-name").hidden = true;
+        $("#model-pick").value = localStorage.getItem("kuldur-model-pick") || "auto";
+      }
+      await Promise.all([refreshLibrary(), refreshUsage(), refreshMode(), checkUpdate(true), syncBrowser()]);
       api("/api/setup").then(({ status }) => {
         const missing = status.ollama_running === false || status.items.some((i) => !i.installed && i.downloadable);
         if (!missing) return;
@@ -645,7 +654,7 @@
         localStorage.setItem("kuldur-drafts", JSON.stringify(drafts));
       }
       state.assistant = null;
-      if (send({ type: "chat", text, role: "agent", chat_id: state.chatId })) {
+      if (send({ type: "chat", text, role: "agent", chat_id: state.chatId, model: $("#model-pick").hidden ? undefined : $("#model-pick").value })) {
         state.runChatId = state.chatId;
         addMessage("user", text);
         input.value = "";
@@ -842,7 +851,8 @@
     if (page === "permissions") {
       permissionsStatus("");
       renderPermissions(await api("/api/permissions"));
-    } else if (page === "setup") await renderSetup();
+    } else if (page === "models") await renderModels();
+    else if (page === "setup") await renderSetup();
     else if (page === "usage") await refreshUsage();
     else if (page === "updates") await checkUpdate();
     else if (page === "model") {
@@ -857,6 +867,211 @@
       $("#model-info").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v)]));
     }
   });
+
+  $("#model-pick").addEventListener("change", guard(async () => {
+    const mode = $("#model-pick").value;
+    localStorage.setItem("kuldur-model-pick", mode);
+    const { prefs } = await api("/api/models");
+    await api("/api/models", { method: "PUT", json: { ...prefs, mode } });
+  }));
+
+  // ------------------------------------------------- models and memory
+  let modelsTimer = null;
+  const gigabytes = (bytes) => (bytes / 1073741824).toFixed(1);
+  const megabytes = (bytes) => Math.round(bytes / 1048576);
+  const FIT = {
+    fast: "Runs fast on this machine",
+    slow: "Runs, but slowly (uses system memory)",
+    too_big: "Too big for this machine",
+  };
+  const TIERS = [
+    ["fast", "Fast", "simple questions and chat"],
+    ["balanced", "Balanced", "everyday tasks and tools"],
+    ["deep", "Deep", "hard coding and long jobs"],
+  ];
+
+  function button(label, className, onClick) {
+    const b = el("button", className, label);
+    b.type = "button";
+    b.addEventListener("click", guard(onClick));
+    return b;
+  }
+
+  async function renderModels() {
+    window.clearTimeout(modelsTimer);
+    const data = await api("/api/models");
+    const body = $("#models-body");
+    body.textContent = "";
+    if (data.backend !== "ollama") {
+      body.append(el("p", "note", "Models are managed by the llama.cpp server here. Change them where that server is started."));
+    } else {
+      renderModelChoices(body, data);
+    }
+    await renderMemory(body, data.backend === "ollama");
+  }
+
+  function renderModelChoices(body, data) {
+    if (data.ollama_running === false) {
+      const box = el("div", "row");
+      box.append(el("span", "error-text", "Ollama is not running."), button("Check again", "ghost", renderModels));
+      body.append(box);
+    }
+    const { machine } = data;
+    const graphics = machine.vram ? `, ${gigabytes(machine.vram)} GB graphics memory` : machine.unified ? " (shared with graphics)" : "";
+    body.append(el("p", "note", `This machine: ${gigabytes(machine.ram)} GB memory${graphics}.`));
+    const job = data.job;
+    const running = Boolean(job && !job.done);
+    const status = el("p", running ? "note" : job?.error ? "error-text" : "note");
+    status.id = "model-job";
+    status.textContent = running ? `Downloading ${job.id.replace(/^model:/, "")}: ${job.status} ${Math.round(job.percent)}%` : job?.error || "";
+    body.append(status);
+
+    body.append(el("h4", "", "Which model answers"));
+    body.append(el("p", "note", "Auto sends simple questions to the Fast model, tool and file jobs to Balanced, and coding to Deep. If a model is not installed, the nearest installed one answers. You can also pin one in the box next to the send button."));
+    const form = el("form");
+    const names = new Set([...data.installed, data.prefs.fast, data.prefs.balanced, data.prefs.deep]);
+    TIERS.forEach(([tier, label, hint]) => {
+      const row = el("label", "row");
+      row.append(el("span", "", `${label}: ${hint}`));
+      const select = el("select");
+      select.name = tier;
+      names.forEach((name) => {
+        const option = el("option", "", data.installed.includes(name) || data.installed.includes(`${name}:latest`) ? name : `${name} (not installed)`);
+        option.value = name;
+        option.selected = name === data.prefs[tier];
+        select.append(option);
+      });
+      row.append(select);
+      form.append(row);
+    });
+    const save = el("button", "primary-button", "Save");
+    save.type = "submit";
+    const actions = el("div", "actions");
+    actions.append(save);
+    form.append(actions);
+    form.addEventListener("submit", guard(async (event) => {
+      event.preventDefault();
+      const prefs = { ...data.prefs };
+      TIERS.forEach(([tier]) => (prefs[tier] = form.elements[tier].value));
+      await api("/api/models", { method: "PUT", json: prefs });
+      toast("Models saved.");
+      await renderModels();
+    }));
+    body.append(form);
+
+    body.append(el("h4", "", "Suggested for this machine"));
+    data.suggestions.forEach((item) => {
+      const card = el("div", "model-card");
+      const meta = el("div", "meta");
+      const title = el("strong", "", item.name);
+      const badge = el("span", `badge ${item.fit}`, FIT[item.fit]);
+      title.append(badge);
+      meta.append(title, el("div", "note", `${item.tier} tier, about ${item.gigabytes} GB. ${item.note}`));
+      card.append(meta);
+      if (item.installed) card.append(el("span", "note", "Installed"));
+      else {
+        const get = button("Download", "primary-button", async () => {
+          await api("/api/models/pull", { method: "POST", json: { name: item.name } });
+          await renderModels();
+          pollModelJob();
+        });
+        get.disabled = running || data.ollama_running === false;
+        card.append(get);
+      }
+      body.append(card);
+    });
+
+    body.append(el("h4", "", "Any other Ollama model"));
+    const custom = el("div", "row");
+    const field = el("input");
+    field.type = "text";
+    field.placeholder = "for example huihui_ai/qwen3-abliterated:14b";
+    custom.append(field, button("Download", "primary-button", async () => {
+      await api("/api/models/pull", { method: "POST", json: { name: field.value.trim() } });
+      await renderModels();
+      pollModelJob();
+    }));
+    body.append(custom);
+
+    const chosen = new Set([data.prefs.fast, data.prefs.balanced, data.prefs.deep]);
+    const spare = data.installed.filter((name) => !chosen.has(name) && !name.startsWith("nomic-embed"));
+    if (spare.length) {
+      body.append(el("h4", "", "Installed but not in use"));
+      spare.forEach((name) => {
+        const row = el("div", "row");
+        row.append(el("span", "", name), button("Remove", "ghost", async () => {
+          if (!window.confirm(`Remove ${name} from this machine? You can download it again later.`)) return;
+          await api("/api/models/delete", { method: "POST", json: { name } });
+          await renderModels();
+        }));
+        body.append(row);
+      });
+    }
+    if (running) pollModelJob();
+  }
+
+  function pollModelJob() {
+    window.clearTimeout(modelsTimer);
+    modelsTimer = window.setTimeout(guard(async () => {
+      if (!$("#settings").open) return;
+      const { job } = await api("/api/models");
+      const line = $("#model-job");
+      if (!job || job.done) return renderModels();
+      if (line) line.textContent = `Downloading ${job.id.replace(/^model:/, "")}: ${job.status} ${Math.round(job.percent)}%`;
+      pollModelJob();
+    }), 1000);
+  }
+
+  async function renderMemory(body, ollama) {
+    body.append(el("h4", "", "Free up memory"));
+    const usage = await api("/api/usage");
+    body.append(el("p", "note", `In use: ${gigabytes(usage.ram.used)} of ${gigabytes(usage.ram.total)} GB. Closing programs you do not need leaves more for the model.`));
+    if (ollama) {
+      const loaded = usage.models.map((m) => m.name).join(", ");
+      const row = el("div", "row");
+      row.append(el("span", "", loaded ? `Model in memory: ${loaded}` : "No model is in memory right now."));
+      const unload = button("Unload model", "ghost", async () => {
+        const { unloaded } = await api("/api/models/unload", { method: "POST" });
+        toast(unloaded ? "Model unloaded." : "Nothing was loaded.");
+        await renderModels();
+      });
+      unload.disabled = !loaded;
+      row.append(unload);
+      body.append(row);
+    }
+    body.append(el("p", "note", "Programs using the most memory. Closing asks them politely, like clicking their close button, so they can ask you to save. Nothing is forced to quit, and system programs, Ollama and Kuldur are never listed as closable."));
+    const { apps } = await api("/api/memory/apps");
+    const list = el("div");
+    const boxes = [];
+    apps.forEach((app) => {
+      const line = el("label", "app-line");
+      const box = el("input");
+      box.type = "checkbox";
+      box.disabled = app.protected;
+      box.value = app.name;
+      boxes.push(box);
+      const name = el("span", "grow", `${app.name}${app.processes > 1 ? ` (${app.processes} processes)` : ""}`);
+      line.append(box, name, el("span", "note", app.protected ? "protected" : `${megabytes(app.memory)} MB`));
+      list.append(line);
+    });
+    body.append(list);
+    const result = el("p", "note");
+    const close = button("Close selected programs", "primary-button", async () => {
+      const names = boxes.filter((b) => b.checked).map((b) => b.value);
+      if (!names.length) return toast("Tick the programs to close first.");
+      if (!window.confirm(`Ask ${names.join(", ")} to close? Anything unsaved there may prompt you to save.`)) return;
+      close.disabled = true;
+      result.textContent = "Closing…";
+      try {
+        const report = await api("/api/memory/close", { method: "POST", json: { names } });
+        const left = report.still_open.length ? ` Still open (probably waiting for you): ${report.still_open.join(", ")}.` : "";
+        result.textContent = `Asked ${report.asked} process${report.asked === 1 ? "" : "es"} to close. Freed about ${megabytes(report.freed)} MB.${left}`;
+      } finally {
+        close.disabled = false;
+      }
+    });
+    body.append(close, result);
+  }
 
   let setupTimer = null;
   async function renderSetup() {
@@ -1051,13 +1266,40 @@
   $("#install-update").addEventListener("click", installUpdate);
 
   const takeover = $("#takeover");
-  takeover.addEventListener("click", () => {
-    const on = takeover.getAttribute("aria-pressed") !== "true";
-    if (!send({ type: "takeover", on })) return;
+  function showTakeover(on) {
     takeover.setAttribute("aria-pressed", String(on));
     takeover.textContent = on ? "Give control back" : "Take over browser";
-    $("#takeover-note").textContent = on ? "You are in control. Kuldur is paused." : "Kuldur drives its own browser window.";
-  });
+  }
+  async function syncBrowser() {
+    const note = $("#takeover-note");
+    try {
+      const status = await api("/api/browser");
+      showTakeover(status.takeover);
+      note.textContent = !status.available
+        ? "No Chrome or Edge was found. Install one, or set KULDUR_BROWSER to its path."
+        : status.takeover
+          ? "You are in control. Kuldur is paused."
+          : status.open
+            ? "Kuldur's browser window is open. It drives this window."
+            : "No browser window yet. It opens when Kuldur searches, or press Open browser window.";
+    } catch {
+      note.textContent = "Could not read the browser state.";
+    }
+  }
+  $("#open-browser").addEventListener("click", guard(async () => {
+    await api("/api/browser/open", { method: "POST" });
+    await syncBrowser();
+  }));
+  takeover.addEventListener("click", guard(async () => {
+    const on = takeover.getAttribute("aria-pressed") !== "true";
+    if (on) await api("/api/browser/open", { method: "POST" });
+    if (!send({ type: "takeover", on })) {
+      toast("Not connected to Kuldur. Reload the page and try again.");
+      return;
+    }
+    showTakeover(on);
+    window.setTimeout(guard(syncBrowser), 150);
+  }));
 
   const theme = $("#theme");
   theme.value = localStorage.getItem("kuldur-theme") || "system";

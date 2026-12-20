@@ -220,3 +220,151 @@ pub async fn setup_start(
         .map_err(bad)?;
     Ok(Json(json!({})))
 }
+
+// ---- Models and memory (owner only; none of these are agent tools) ----
+
+pub async fn models_status(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Value> {
+    authorize(&state, &headers)?;
+    let config = &state.config;
+    let prefs = crate::models::Prefs::load(&state.root, config);
+    let ollama = config.backend == "ollama";
+    let installed = if ollama {
+        crate::setup::installed_models(&config.ollama_host).await
+    } else {
+        None
+    };
+    let usage = system::usage(&state.root, None).await;
+    let have = installed.clone().unwrap_or_default();
+    let suggestions: Vec<Value> = crate::models::SUGGESTIONS
+        .iter()
+        .map(|s| {
+            json!({
+                "name": s.name,
+                "tier": s.tier.name(),
+                "gigabytes": s.gigabytes,
+                "note": s.note,
+                "fit": crate::models::fit(s, usage.ram.total, usage.vram.as_ref().map(|v| v.total), usage.unified),
+                "installed": crate::setup::has_model(&have, s.name),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "backend": config.backend,
+        "ollama_running": ollama.then(|| installed.is_some()),
+        "prefs": prefs,
+        "installed": have,
+        "suggestions": suggestions,
+        "machine": {
+            "ram": usage.ram.total,
+            "vram": usage.vram.as_ref().map(|v| v.total),
+            "unified": usage.unified,
+        },
+        "job": state.setup_jobs.current(),
+    })))
+}
+
+pub async fn models_save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(prefs): Json<crate::models::Prefs>,
+) -> ApiResult<Value> {
+    owner(&state, &headers)?;
+    prefs.save(&state.root).map_err(bad)?;
+    Ok(Json(json!({"prefs": prefs})))
+}
+
+#[derive(Deserialize)]
+pub struct ModelName {
+    name: String,
+}
+
+pub async fn models_pull(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ModelName>,
+) -> ApiResult<Value> {
+    owner(&state, &headers)?;
+    state
+        .setup_jobs
+        .start_pull(&request.name, state.config.clone())
+        .map_err(bad)?;
+    Ok(Json(json!({})))
+}
+
+pub async fn models_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ModelName>,
+) -> ApiResult<Value> {
+    owner(&state, &headers)?;
+    if state.config.backend != "ollama" {
+        return Err(bad(anyhow::anyhow!("models are managed by the llama.cpp server")));
+    }
+    if state.busy.available_permits() == 0 {
+        return Err((StatusCode::CONFLICT, "finish or interrupt the active turn first".into()));
+    }
+    let prefs = crate::models::Prefs::load(&state.root, &state.config);
+    if [&prefs.fast, &prefs.balanced, &prefs.deep].contains(&&request.name) {
+        return Err(bad(anyhow::anyhow!(
+            "it is chosen for a tier; pick another model for that tier first"
+        )));
+    }
+    crate::setup::delete_model(&state.config.ollama_host, &request.name)
+        .await
+        .map_err(bad)?;
+    Ok(Json(json!({})))
+}
+
+pub async fn models_unload(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Value> {
+    owner(&state, &headers)?;
+    if state.config.backend != "ollama" {
+        return Err(bad(anyhow::anyhow!("the llama.cpp server holds its own model")));
+    }
+    if state.busy.available_permits() == 0 {
+        return Err((StatusCode::CONFLICT, "finish or interrupt the active turn first".into()));
+    }
+    let count = system::unload_models(&state.config.ollama_host).await;
+    Ok(Json(json!({"unloaded": count})))
+}
+
+pub async fn memory_apps(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Value> {
+    authorize(&state, &headers)?;
+    let apps = tokio::task::spawn_blocking(system::heavy_apps)
+        .await
+        .map_err(|e| bad(e.into()))?;
+    Ok(Json(json!({"apps": apps})))
+}
+
+#[derive(Deserialize)]
+pub struct CloseApps {
+    names: Vec<String>,
+}
+
+pub async fn memory_close(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CloseApps>,
+) -> ApiResult<system::CloseReport> {
+    owner(&state, &headers)?;
+    if request.names.is_empty() || request.names.len() > 15 {
+        return Err(bad(anyhow::anyhow!("choose between 1 and 15 programs")));
+    }
+    Ok(Json(system::close_apps(&request.names).await))
+}
+
+pub async fn browser_status(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Value> {
+    authorize(&state, &headers)?;
+    Ok(Json(json!({
+        "available": crate::browser::available(),
+        "open": crate::browser::is_open().await,
+        "takeover": crate::browser::takeover_active(),
+    })))
+}
+
+pub async fn browser_open(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Value> {
+    owner(&state, &headers)?;
+    crate::browser::open_window()
+        .await
+        .map_err(|e| bad(anyhow::anyhow!(e)))?;
+    Ok(Json(json!({"open": true})))
+}

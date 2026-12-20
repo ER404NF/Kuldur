@@ -104,3 +104,9 @@ boundary; use a restricted OS account or VM for stronger unattended isolation.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md),
 and [ROADMAP.md](ROADMAP.md).
+
+## Desktop window, models and memory
+
+- `kuldur --serve --open` (what the installers' shortcuts run) opens Kuldur in its own app window, with no tabs or address bar. Closing the window quits Kuldur. It needs Chrome or Edge; without one it falls back to your default browser. Plain `--serve` only serves the page.
+- Settings, Models and memory: pick a Fast, Balanced and Deep model, download suggested or any other Ollama models, and unload the model or close memory-hungry programs (a normal close request, never forced). In Auto mode simple questions go to the Fast model, tool and file jobs to Balanced, and coding to Deep; a missing model falls back to the nearest installed one.
+- Research tab: "Open browser window" opens Kuldur's own browser; "Take over browser" pauses the agent while you use it.

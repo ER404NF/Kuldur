@@ -58,6 +58,12 @@
             <button id="mode" class="chip-button" type="button" title="What happens when an action needs approval">Ask first</button>
             <span class="grow"></span>
             <span id="model-name" class="model-name"></span>
+            <select id="model-pick" class="model-pick" title="Which model answers: Auto picks one per message" hidden>
+              <option value="auto">Auto</option>
+              <option value="fast">Fast</option>
+              <option value="balanced">Balanced</option>
+              <option value="deep">Deep</option>
+            </select>
             <button id="mic" class="round" type="button" title="Dictate" aria-label="Dictate">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm-6-3a6 6 0 0 0 12 0M12 18v3" /></svg>
             </button>
@@ -87,6 +93,7 @@
       </div>
       <div id="panel-research" class="panel" role="tabpanel" hidden>
         <div class="research-bar">
+          <button id="open-browser" class="ghost" type="button">Open browser window</button>
           <button id="takeover" class="ghost" type="button" aria-pressed="false">Take over browser</button>
           <span id="takeover-note">Kuldur drives its own browser window.</span>
         </div>
@@ -105,6 +112,7 @@
         <button type="button" data-page="general">General</button>
         <button type="button" data-page="permissions">Permissions</button>
         <button type="button" data-page="usage">Usage</button>
+        <button type="button" data-page="models">Models and memory</button>
         <button type="button" data-page="setup">Setup</button>
         <button type="button" data-page="model">Model and voice</button>
         <button type="button" data-page="updates">Updates</button>
@@ -147,6 +155,12 @@
           <h3>Usage</h3>
           <p class="note">Memory and disk on the machine running Kuldur.</p>
           <div id="usage-detail"></div>
+        </section>
+
+        <section data-view="models" hidden>
+          <h3>Models and memory</h3>
+          <p class="note">Only you can change these. Kuldur has no tool that can.</p>
+          <div id="models-body"></div>
         </section>
 
         <section data-view="setup" hidden>

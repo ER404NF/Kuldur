@@ -276,6 +276,9 @@ enum ClientMessage {
         /// Saved chat to continue. Without one the conversation is not stored.
         #[serde(default)]
         chat_id: Option<String>,
+        /// "auto" (or absent), "fast", "balanced" or "deep" for this message.
+        #[serde(default)]
+        model: Option<String>,
     },
     Cancel,
     /// Owner takes over (true) or returns (false) control of Kuldur's browser window.
@@ -382,6 +385,14 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
         .route("/api/usage", get(api::usage))
         .route("/api/setup", get(api::setup_status))
         .route("/api/setup/{id}", post(api::setup_start))
+        .route("/api/models", get(api::models_status).put(api::models_save))
+        .route("/api/models/pull", post(api::models_pull))
+        .route("/api/models/delete", post(api::models_delete))
+        .route("/api/models/unload", post(api::models_unload))
+        .route("/api/browser", get(api::browser_status))
+        .route("/api/browser/open", post(api::browser_open))
+        .route("/api/memory/apps", get(api::memory_apps))
+        .route("/api/memory/close", post(api::memory_close))
         .route("/api/update", get(api::check_update).post(api::install_update))
         .route("/api/chats", post(api::create_chat))
         .route(
@@ -567,7 +578,30 @@ fn origin_allowed(headers: &HeaderMap, allowed: &[String]) -> bool {
         .any(|candidate| candidate.eq_ignore_ascii_case(origin.trim_end_matches('/')))
 }
 
+/// Open workbench windows. The desktop launcher quits Kuldur when this stays 0.
+static UI_CONNECTIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn ui_connections() -> usize {
+    UI_CONNECTIONS.load(Ordering::SeqCst)
+}
+
+struct ConnectionCount;
+
+impl ConnectionCount {
+    fn new() -> Self {
+        UI_CONNECTIONS.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for ConnectionCount {
+    fn drop(&mut self) {
+        UI_CONNECTIONS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 async fn websocket_session(socket: WebSocket, state: AppState) {
+    let _counted = ConnectionCount::new();
     let (mut socket_tx, mut socket_rx) = socket.split();
     let (event_tx, mut event_rx) = mpsc::unbounded_channel::<Event>();
     let broker = Arc::new(ConfirmationBroker::new(event_tx.clone()));
@@ -611,6 +645,7 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                 text,
                 role,
                 chat_id,
+                model,
             } => {
                 if active.is_some() {
                     let _ = event_tx.send(Event::Error {
@@ -627,7 +662,7 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                     });
                     continue;
                 }
-                let role = if role == "coder" { "coder" } else { "agent" }.to_string();
+                let mut role = if role == "coder" { "coder" } else { "agent" }.to_string();
                 let Ok(permit) = state.busy.clone().try_acquire_owned() else {
                     let _ = event_tx.send(Event::Error {
                         message: "Kuldur is busy in another chat; one job runs at a time".into(),
@@ -664,6 +699,18 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                             continue;
                         }
                     }
+                }
+                if role == "agent" && state.config.backend == "ollama" {
+                    let prefs = crate::models::Prefs::load(&state.root, &state.config);
+                    let wanted = prefs.tier_for(&text, model.as_deref());
+                    let installed =
+                        crate::setup::installed_models(&state.config.ollama_host).await;
+                    let (tier, name) = prefs.resolve(wanted, installed.as_deref());
+                    let _ = event_tx.send(Event::ModelChoice {
+                        tier: tier.name().into(),
+                        model: name.clone(),
+                    });
+                    role = format!("model:{name}");
                 }
                 let cancel = Arc::new(AtomicBool::new(false));
                 cancellation = Some(cancel.clone());
@@ -755,8 +802,10 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
     {
         active.abort();
     }
+    // The broker also holds a sender; release both so the writer can finish.
+    drop(broker);
     drop(event_tx);
-    let _ = writer.await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
 }
 
 /// Keep the readable parts of a turn for the saved transcript.
