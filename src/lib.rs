@@ -19,7 +19,7 @@ pub const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 /// Mutable installation data lives beside a packaged executable. Development
 /// builds fall back to the checkout so `cargo run` keeps working.
 pub fn runtime_root() -> std::path::PathBuf {
-    if let Some(root) = std::env::var_os("FORGE_ROOT") {
+    if let Some(root) = std::env::var_os("KULDUR_ROOT") {
         return root.into();
     }
     if let Ok(exe) = std::env::current_exe()

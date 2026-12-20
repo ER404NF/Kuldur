@@ -7,21 +7,21 @@
 
 [Setup]
 AppId={{61F88085-50C8-42B9-89AF-840C946127A9}
-AppName=Forge
+AppName=Kuldur
 AppVersion={#MyVersion}
-AppPublisher=Forge
-DefaultDirName={localappdata}\Programs\Forge
-DefaultGroupName=Forge
+AppPublisher=Kuldur
+DefaultDirName={localappdata}\Programs\Kuldur
+DefaultGroupName=Kuldur
 PrivilegesRequired=lowest
-OutputBaseFilename=Forge-{#MyVersion}-windows-x64-setup
+OutputBaseFilename=Kuldur-{#MyVersion}-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-UninstallDisplayIcon={app}\forge.exe
+UninstallDisplayIcon={app}\kuldur.exe
 
 [Files]
-Source: "{#SourceRoot}\target\release\forge.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceRoot}\target\release\kuldur.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceRoot}\whisper-bundle\whisper-cli.exe"; DestDir: "{app}\tools\whisper"; Flags: ignoreversion
 Source: "{#SourceRoot}\config\config.example.yaml"; DestDir: "{app}\config"; Flags: ignoreversion onlyifdoesntexist
 Source: "{#SourceRoot}\brain\README.md"; DestDir: "{app}\brain"; Flags: ignoreversion onlyifdoesntexist
@@ -34,11 +34,11 @@ Name: "{app}\data"
 Name: "{app}\tools\whisper"
 
 [Icons]
-Name: "{group}\Forge"; Filename: "{app}\forge.exe"; Parameters: "--serve --open"; WorkingDir: "{app}"
-Name: "{userdesktop}\Forge"; Filename: "{app}\forge.exe"; Parameters: "--serve --open"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Kuldur"; Filename: "{app}\kuldur.exe"; Parameters: "--serve --open"; WorkingDir: "{app}"
+Name: "{userdesktop}\Kuldur"; Filename: "{app}\kuldur.exe"; Parameters: "--serve --open"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
 
 [Run]
-Filename: "{app}\forge.exe"; Parameters: "--serve --open"; Description: "Launch Kuldur (open Settings, then Setup, to download the models)"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\kuldur.exe"; Parameters: "--serve --open"; Description: "Launch Kuldur (open Settings, then Setup, to download the models)"; Flags: nowait postinstall skipifsilent

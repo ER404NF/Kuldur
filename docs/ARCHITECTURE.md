@@ -75,7 +75,7 @@ or UI disconnect fails closed.
 - Audit records never contain file bodies or edit text.
 - Permission saves cannot race an active turn; new turns clone the newly validated
   sandbox only after the owner update completes.
-- Non-loopback serving requires `--allow-lan` plus `FORGE_AUTH_TOKEN`. Successful login
+- Non-loopback serving requires `--allow-lan` plus `KULDUR_AUTH_TOKEN`. Successful login
   creates an HttpOnly, same-site session cookie, and WebSocket upgrades require it.
 - Browser origins must match the configured local origin or the request's own Host.
 - Terminal filtering is a guard rail. Strong isolation requires a restricted OS user

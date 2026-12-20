@@ -349,35 +349,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
-name = "forge"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "clap",
- "dunce",
- "futures-util",
- "libc",
- "regex",
- "reqwest",
- "rust-embed",
- "semver",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "sha2",
- "sysinfo",
- "tempfile",
- "thiserror",
- "tokio",
- "tokio-tungstenite",
- "tower-http",
- "trash",
- "uuid",
-]
-
-[[package]]
 name = "form_urlencoded"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -772,6 +743,35 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kuldur"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "clap",
+ "dunce",
+ "futures-util",
+ "libc",
+ "regex",
+ "reqwest",
+ "rust-embed",
+ "semver",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2",
+ "sysinfo",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite",
+ "tower-http",
+ "trash",
+ "uuid",
 ]
 
 [[package]]

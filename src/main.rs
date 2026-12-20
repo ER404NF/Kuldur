@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
-use forge::{
+use kuldur::{
     agent::run_agent, config::Config, events::Event, factory::build_sandbox, model::{ChatClient, client_for},
 };
 use serde_json::Value;
@@ -55,12 +55,12 @@ struct Args {
     #[arg(
         long,
         default_value = "127.0.0.1:8765",
-        help = "Web bind address; non-loopback requires --allow-lan and FORGE_AUTH_TOKEN"
+        help = "Web bind address; non-loopback requires --allow-lan and KULDUR_AUTH_TOKEN"
     )]
     bind: String,
     #[arg(
         long,
-        help = "Explicitly permit a non-loopback bind; requires FORGE_AUTH_TOKEN"
+        help = "Explicitly permit a non-loopback bind; requires KULDUR_AUTH_TOKEN"
     )]
     allow_lan: bool,
     #[arg(long, requires = "serve", help = "Open the workbench in the default browser")]
@@ -128,7 +128,7 @@ fn confirm(command: &str, reason: &str, human_required: bool) -> bool {
 async fn turn(
     text: &str,
     config: &Config,
-    sandbox: &forge::sandbox::Sandbox,
+    sandbox: &kuldur::sandbox::Sandbox,
     client: &dyn ChatClient,
     history: &mut Vec<Value>,
     role: Role,
@@ -162,7 +162,7 @@ async fn turn(
 async fn main() -> Result<()> {
     let args = Args::parse();
     if let Some(target) = &args.finish_update {
-        return forge::updater::finish_update(
+        return kuldur::updater::finish_update(
             target,
             args.wait_pid.unwrap_or_default(),
             args.restart_file
@@ -172,7 +172,7 @@ async fn main() -> Result<()> {
     }
     let config = Config::load(None)?;
     if args.setup {
-        return forge::setup::run_cli(std::sync::Arc::new(config), PathBuf::from(forge::ROOT)).await;
+        return kuldur::setup::run_cli(std::sync::Arc::new(config), PathBuf::from(kuldur::ROOT)).await;
     }
     if args.serve {
         if args.open {
@@ -193,7 +193,7 @@ async fn main() -> Result<()> {
                 let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
             });
         }
-        return forge::server::serve(config, &args.bind, args.allow_lan).await;
+        return kuldur::server::serve(config, &args.bind, args.allow_lan).await;
     }
     let mut sandbox = build_sandbox(&config)?;
     if args.yes {

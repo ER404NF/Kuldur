@@ -29,9 +29,9 @@ protected from the agent.
 Default is Ollama. To use a `llama-server` (for example the Mac mini):
 
 ```powershell
-$env:FORGE_BACKEND = "llamacpp"
+$env:KULDUR_BACKEND = "llamacpp"
 $env:OLLAMA_HOST = "http://<mac-address>:8080"
-$env:FORGE_MODEL_API_KEY = "<the --api-key value>"
+$env:KULDUR_MODEL_API_KEY = "<the --api-key value>"
 ```
 
 `ollama.backend` and `ollama.host` in `config/config.yaml` work too; the key is read
@@ -40,7 +40,7 @@ from the environment only.
 ## Dictation
 
 Put `whisper-cli.exe` (with its DLLs) and `ggml-base.bin` in `tools/whisper/`, or
-point `FORGE_WHISPER_CLI` and `FORGE_WHISPER_MODEL` at them. The browser records,
+point `KULDUR_WHISPER_CLI` and `KULDUR_WHISPER_MODEL` at them. The browser records,
 converts to 16 kHz WAV and posts it to Kuldur; the text lands in the message box.
 The temporary WAV is deleted after transcription.
 
@@ -62,7 +62,7 @@ cargo build --release
    versions from GitHub Releases.
 
 The updater repository is embedded by CI from `github.repository`. A local build needs
-`FORGE_UPDATE_REPOSITORY=owner/repository` at runtime to check the same channel.
+`KULDUR_UPDATE_REPOSITORY=owner/repository` at runtime to check the same channel.
 
 ## Not verified yet
 

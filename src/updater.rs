@@ -39,9 +39,9 @@ struct Asset {
 }
 
 fn repository() -> Result<String> {
-    let value = std::env::var("FORGE_UPDATE_REPOSITORY")
+    let value = std::env::var("KULDUR_UPDATE_REPOSITORY")
         .ok()
-        .or_else(|| option_env!("FORGE_UPDATE_REPOSITORY").map(str::to_string))
+        .or_else(|| option_env!("KULDUR_UPDATE_REPOSITORY").map(str::to_string))
         .or_else(|| option_env!("GITHUB_REPOSITORY").map(str::to_string))
         .unwrap_or_default();
     let valid = value.split_once('/').is_some_and(|(owner, repo)| {
@@ -53,17 +53,17 @@ fn repository() -> Result<String> {
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
     });
     if !valid {
-        bail!("update repository is not configured; set FORGE_UPDATE_REPOSITORY=owner/repo")
+        bail!("update repository is not configured; set KULDUR_UPDATE_REPOSITORY=owner/repo")
     }
     Ok(value)
 }
 
 fn platform_asset() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("windows", "x86_64") => Some("forge-windows-x86_64.exe"),
-        ("macos", "aarch64") => Some("forge-macos-aarch64"),
-        ("macos", "x86_64") => Some("forge-macos-x86_64"),
-        ("linux", "x86_64") => Some("forge-linux-x86_64"),
+        ("windows", "x86_64") => Some("kuldur-windows-x86_64.exe"),
+        ("macos", "aarch64") => Some("kuldur-macos-aarch64"),
+        ("macos", "x86_64") => Some("kuldur-macos-x86_64"),
+        ("linux", "x86_64") => Some("kuldur-linux-x86_64"),
         _ => None,
     }
 }
@@ -171,14 +171,14 @@ pub async fn download_and_launch() -> Result<UpdateInfo> {
     let target = std::env::current_exe()?.canonicalize()?;
     let parent = target.parent().context("the executable has no parent folder")?;
     let suffix = if cfg!(windows) { ".exe" } else { "" };
-    let staged = parent.join(format!(".forge-update-{}{suffix}", latest));
+    let staged = parent.join(format!(".kuldur-update-{}{suffix}", latest));
     fs::write(&staged, &bytes).context("the install folder is not writable")?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))?;
     }
-    let restart_file = parent.join(format!(".forge-restart-{}.json", latest));
+    let restart_file = parent.join(format!(".kuldur-restart-{}.json", latest));
     let restart_args: Vec<String> = std::env::args().skip(1).collect();
     fs::write(&restart_file, serde_json::to_vec(&restart_args)?)?;
     let mut command = Command::new(&staged);
@@ -227,7 +227,7 @@ pub fn finish_update(target: &Path, wait_pid: u32, restart_file: &Path) -> Resul
         bail!("the previous Kuldur process did not exit")
     }
     let staged = std::env::current_exe()?;
-    let replacement = target.with_extension("forge-new");
+    let replacement = target.with_extension("kuldur-new");
     fs::copy(&staged, &replacement)?;
     #[cfg(unix)]
     {
@@ -254,8 +254,8 @@ mod tests {
     #[test]
     fn reads_named_checksum_only() {
         let digest = "a".repeat(64);
-        let text = format!("{}  forge-linux-x86_64\n{}  other\n", digest, "b".repeat(64));
-        assert_eq!(checksum_for(&text, "forge-linux-x86_64"), Some(digest));
+        let text = format!("{}  kuldur-linux-x86_64\n{}  other\n", digest, "b".repeat(64));
+        assert_eq!(checksum_for(&text, "kuldur-linux-x86_64"), Some(digest));
         assert_eq!(checksum_for(&text, "missing"), None);
     }
 

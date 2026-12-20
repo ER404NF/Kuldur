@@ -37,20 +37,20 @@ $env:CARGO_BUILD_JOBS = "1" # avoids compiler OOMs on lower-memory Windows machi
 cargo build --release
 
 # Run one task
-.\target\release\forge.exe "Create hello.py and run it"
+.\target\release\kuldur.exe "Create hello.py and run it"
 
 # Interactive chat
-.\target\release\forge.exe
+.\target\release\kuldur.exe
 
 # Local browser workbench (http://127.0.0.1:8765)
-.\target\release\forge.exe --serve
+.\target\release\kuldur.exe --serve
 
 # Inspect effective permissions
-.\target\release\forge.exe --permissions
+.\target\release\kuldur.exe --permissions
 
 # Auto-approve actions that are normally `ask`
 # Hard denials, tainted turns, and prior declines are never overridden.
-.\target\release\forge.exe --yes "Delete old.txt"
+.\target\release\kuldur.exe --yes "Delete old.txt"
 ```
 
 `scripts/run.ps1` is a convenient build-and-run wrapper.
@@ -67,7 +67,7 @@ Release builds remember their GitHub repository. The workbench checks GitHub Rel
 at startup and under **Settings → Updates**. **Update and restart** downloads only the
 binary for the current OS/CPU, verifies it against `SHA256SUMS.txt`, replaces the
 running executable through a helper process and starts Kuldur with the same arguments.
-Local builds can test another channel with `FORGE_UPDATE_REPOSITORY=owner/repository`.
+Local builds can test another channel with `KULDUR_UPDATE_REPOSITORY=owner/repository`.
 
 The macOS workflow creates `.pkg` installers, but public distribution without a
 Gatekeeper warning still requires your Apple Developer ID signing/notarization setup.
@@ -76,8 +76,8 @@ The web server defaults to loopback and checks browser origins. Kuldur will not 
 on the LAN unless both `--allow-lan` and a 16+ character environment token are provided:
 
 ```powershell
-$env:FORGE_AUTH_TOKEN = Read-Host "Kuldur LAN token (16+ characters)" -MaskInput
-.\target\release\forge.exe --serve --bind 0.0.0.0:8765 --allow-lan
+$env:KULDUR_AUTH_TOKEN = Read-Host "Kuldur LAN token (16+ characters)" -MaskInput
+.\target\release\kuldur.exe --serve --bind 0.0.0.0:8765 --allow-lan
 ```
 
 Use LAN mode only on a trusted network: the M2 server uses HTTP, not TLS. The token is

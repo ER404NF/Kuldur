@@ -68,7 +68,7 @@ async fn embedded_frontend(uri: axum::http::Uri) -> Response {
     ([(CONTENT_TYPE, content_type)], Body::from(file.data)).into_response()
 }
 
-const SESSION_COOKIE: &str = "forge_session";
+const SESSION_COOKIE: &str = "kuldur_session";
 
 #[derive(Clone)]
 struct AuthState {
@@ -88,7 +88,7 @@ impl AuthState {
 
     fn protected(token: &str) -> Result<Self> {
         if token.chars().count() < 16 {
-            bail!("FORGE_AUTH_TOKEN must contain at least 16 characters");
+            bail!("KULDUR_AUTH_TOKEN must contain at least 16 characters");
         }
         Ok(Self {
             required: true,
@@ -406,7 +406,7 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
 }
 
 async fn health() -> Json<Value> {
-    Json(json!({"status":"ok", "service":"forge"}))
+    Json(json!({"status":"ok", "service":"kuldur"}))
 }
 
 async fn auth_status(State(state): State<AppState>, headers: HeaderMap) -> Json<Value> {
@@ -790,7 +790,7 @@ pub async fn serve(config: Config, bind: &str, allow_lan: bool) -> Result<()> {
     let address: SocketAddr = bind
         .parse()
         .with_context(|| format!("invalid bind address {bind:?}"))?;
-    let token = std::env::var("FORGE_AUTH_TOKEN").ok();
+    let token = std::env::var("KULDUR_AUTH_TOKEN").ok();
     let auth = auth_for_bind(address, allow_lan, token.as_deref())?;
     let listener = TcpListener::bind(address)
         .await
@@ -812,7 +812,7 @@ fn auth_for_bind(address: SocketAddr, allow_lan: bool, token: Option<&str>) -> R
     if !allow_lan {
         bail!("refusing non-loopback bind without --allow-lan");
     }
-    AuthState::protected(token.context("FORGE_AUTH_TOKEN is required for --allow-lan")?)
+    AuthState::protected(token.context("KULDUR_AUTH_TOKEN is required for --allow-lan")?)
 }
 
 #[cfg(test)]
@@ -937,8 +937,8 @@ mod tests {
         assert!(origin_allowed(&headers, &allowed));
         headers.insert(ORIGIN, "https://evil.example".parse().unwrap());
         assert!(!origin_allowed(&headers, &allowed));
-        headers.insert(HOST, "forge.lan:8765".parse().unwrap());
-        headers.insert(ORIGIN, "http://forge.lan:8765".parse().unwrap());
+        headers.insert(HOST, "kuldur.lan:8765".parse().unwrap());
+        headers.insert(ORIGIN, "http://kuldur.lan:8765".parse().unwrap());
         assert!(origin_allowed(&headers, &allowed));
     }
 

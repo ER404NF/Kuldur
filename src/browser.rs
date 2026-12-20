@@ -273,7 +273,7 @@ struct Session {
 }
 
 fn browser_executable() -> Option<PathBuf> {
-    if let Ok(custom) = std::env::var("FORGE_BROWSER") {
+    if let Ok(custom) = std::env::var("KULDUR_BROWSER") {
         let path = PathBuf::from(custom);
         if path.exists() {
             return Some(path);
@@ -304,13 +304,13 @@ fn browser_executable() -> Option<PathBuf> {
 }
 
 fn profile_dir() -> PathBuf {
-    std::env::var("FORGE_BROWSER_PROFILE")
+    std::env::var("KULDUR_BROWSER_PROFILE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("data").join("browser-profile"))
 }
 
 async fn launch(profile: &Path) -> Result<Session, String> {
-    let exe = browser_executable().ok_or("no Chrome or Edge installation found (set FORGE_BROWSER to its path)")?;
+    let exe = browser_executable().ok_or("no Chrome or Edge installation found (set KULDUR_BROWSER to its path)")?;
     std::fs::create_dir_all(profile).map_err(|e| format!("cannot create browser profile: {e}"))?;
     let port_file = profile.join("DevToolsActivePort");
     let _ = std::fs::remove_file(&port_file);
@@ -324,7 +324,7 @@ async fn launch(profile: &Path) -> Result<Session, String> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    if std::env::var("FORGE_BROWSER_HEADLESS").is_ok() {
+    if std::env::var("KULDUR_BROWSER_HEADLESS").is_ok() {
         command.arg("--headless=new");
     }
     let child = command.spawn().map_err(|e| format!("could not start the browser: {e}"))?;
@@ -815,12 +815,12 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // SAFETY: tests that touch these variables run single-threaded (--test-threads=1).
         unsafe {
-            std::env::set_var("FORGE_BROWSER_PROFILE", tmp.path().join("profile"));
-            std::env::set_var("FORGE_BROWSER_HEADLESS", "1");
+            std::env::set_var("KULDUR_BROWSER_PROFILE", tmp.path().join("profile"));
+            std::env::set_var("KULDUR_BROWSER_HEADLESS", "1");
             if cfg!(windows) {
                 let chrome = Path::new(r"C:\Program Files\Google\Chrome\Application\chrome.exe");
                 if chrome.is_file() {
-                    std::env::set_var("FORGE_BROWSER", chrome);
+                    std::env::set_var("KULDUR_BROWSER", chrome);
                 }
             }
         }

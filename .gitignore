@@ -43,7 +43,7 @@ config/permissions.yaml
 /.serena/
 /.claude/
 
-# Forge-controlled browser profile (own cookies/history)
+# Kuldur-controlled browser profile (own cookies/history)
 /data/
 
 # Local helper binaries and speech models

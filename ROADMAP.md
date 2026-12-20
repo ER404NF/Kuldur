@@ -23,7 +23,7 @@ Deliverable: a measured local model served by Ollama. Results are in
 - [x] Rust CLI: task, interactive, `--permissions`, `--yes`, and role compatibility.
 - [x] Discussion pre-classification: plainly conversational turns receive no tool schemas.
 
-Deliverable: `forge.exe`, a local tool-using CLI agent.
+Deliverable: `kuldur.exe`, a local tool-using CLI agent.
 
 ## M1.5 — Permissions, audit and safety
 

@@ -1,7 +1,7 @@
 [Desktop Entry]
-Name=Forge
+Name=Kuldur
 Comment=Local AI workbench
-Exec=/opt/forge/forge --serve --open
+Exec=/opt/kuldur/kuldur --serve --open
 Terminal=false
 Type=Application
 Categories=Development;Utility;

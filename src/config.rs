@@ -134,7 +134,7 @@ impl Config {
                 .collect()
         };
         let backend = env_or(
-            "FORGE_BACKEND",
+            "KULDUR_BACKEND",
             raw.ollama.backend.unwrap_or_else(|| "ollama".into()),
         );
         anyhow::ensure!(
@@ -143,7 +143,7 @@ impl Config {
         );
         Ok(Self {
             backend,
-            api_key: env::var("FORGE_MODEL_API_KEY").ok(),
+            api_key: env::var("KULDUR_MODEL_API_KEY").ok(),
             project_instructions: String::new(),
             agent_model: env_or("AGENT_MODEL", raw.models.agent.unwrap_or_default()),
             coder_model: env_or("CODER_MODEL", raw.models.coder.unwrap_or_default()),

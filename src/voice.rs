@@ -23,10 +23,10 @@ impl Whisper {
         } else {
             "whisper-cli"
         };
-        let cli = std::env::var("FORGE_WHISPER_CLI")
+        let cli = std::env::var("KULDUR_WHISPER_CLI")
             .map(PathBuf::from)
             .unwrap_or_else(|_| folder.join(exe));
-        let model = std::env::var("FORGE_WHISPER_MODEL")
+        let model = std::env::var("KULDUR_WHISPER_MODEL")
             .map(PathBuf::from)
             .unwrap_or_else(|_| folder.join("ggml-base.bin"));
         (cli.is_file() && model.is_file()).then_some(Self { cli, model })

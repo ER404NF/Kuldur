@@ -18,7 +18,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  FORGE_UPDATE_REPOSITORY: ${{ github.repository }}
+  KULDUR_UPDATE_REPOSITORY: ${{ github.repository }}
 
 jobs:
   prepare:
@@ -87,20 +87,20 @@ jobs:
           cargo build --release
           $version = $env:VERSION
           New-Item -ItemType Directory -Force dist, package\config, package\brain\vault, package\skills, package\workspace | Out-Null
-          Copy-Item target\release\forge.exe dist\forge-windows-x86_64.exe
-          Copy-Item target\release\forge.exe package\forge.exe
+          Copy-Item target\release\kuldur.exe dist\kuldur-windows-x86_64.exe
+          Copy-Item target\release\kuldur.exe package\kuldur.exe
           Copy-Item config\config.example.yaml package\config\config.example.yaml
           Copy-Item brain\README.md package\brain\README.md
           New-Item -ItemType Directory -Force package\tools\whisper | Out-Null
           Copy-Item whisper-bundle\whisper-cli.exe package\tools\whisper\whisper-cli.exe
           Copy-Item skills\README.md package\skills\README.md
-          Compress-Archive -Path package\* -DestinationPath "dist\Forge-$version-windows-x64.zip"
+          Compress-Archive -Path package\* -DestinationPath "dist\Kuldur-$version-windows-x64.zip"
       - name: Build Windows installer
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
           $version = $env:VERSION
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyVersion=$version" "/DSourceRoot=${{ github.workspace }}" "/O${{ github.workspace }}\dist" packaging\windows\forge.iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyVersion=$version" "/DSourceRoot=${{ github.workspace }}" "/O${{ github.workspace }}\dist" packaging\windows\kuldur.iss
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/* }
 
@@ -138,20 +138,20 @@ jobs:
           set -euxo pipefail
           version="$VERSION"
           cargo build --release --target "${{ matrix.target }}"
-          mkdir -p dist root/Applications/Forge.app/Contents/{MacOS,Resources/config,Resources/brain/vault,Resources/skills,Resources/workspace,Resources/tools/whisper} scripts
-          cp "target/${{ matrix.target }}/release/forge" "dist/forge-macos-${{ matrix.target == 'aarch64-apple-darwin' && 'aarch64' || 'x86_64' }}"
-          cp "target/${{ matrix.target }}/release/forge" root/Applications/Forge.app/Contents/MacOS/forge
-          cp config/config.example.yaml root/Applications/Forge.app/Contents/Resources/config/
-          cp brain/README.md root/Applications/Forge.app/Contents/Resources/brain/
-          cp whisper-bundle/whisper-cli root/Applications/Forge.app/Contents/Resources/tools/whisper/
-          cp skills/README.md root/Applications/Forge.app/Contents/Resources/skills/
-          printf '%s\n' '#!/bin/sh' 'HERE="$(cd "$(dirname "$0")" && pwd)"' 'export FORGE_ROOT="$HERE/../Resources"' 'exec "$HERE/forge" --serve --open' > root/Applications/Forge.app/Contents/MacOS/ForgeLauncher
-          chmod +x root/Applications/Forge.app/Contents/MacOS/*
-          printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>ForgeLauncher</string><key>CFBundleIdentifier</key><string>ai.forge.workbench</string><key>CFBundleName</key><string>Forge</string><key>CFBundleVersion</key><string>'"$version"'</string><key>CFBundleShortVersionString</key><string>'"$version"'</string></dict></plist>' > root/Applications/Forge.app/Contents/Info.plist
-          printf '%s\n' '#!/bin/sh' 'user="$(stat -f %Su /dev/console)"' '[ "$user" = root ] || chown -R "$user":staff /Applications/Forge.app' > scripts/postinstall
+          mkdir -p dist root/Applications/Kuldur.app/Contents/{MacOS,Resources/config,Resources/brain/vault,Resources/skills,Resources/workspace,Resources/tools/whisper} scripts
+          cp "target/${{ matrix.target }}/release/kuldur" "dist/kuldur-macos-${{ matrix.target == 'aarch64-apple-darwin' && 'aarch64' || 'x86_64' }}"
+          cp "target/${{ matrix.target }}/release/kuldur" root/Applications/Kuldur.app/Contents/MacOS/kuldur
+          cp config/config.example.yaml root/Applications/Kuldur.app/Contents/Resources/config/
+          cp brain/README.md root/Applications/Kuldur.app/Contents/Resources/brain/
+          cp whisper-bundle/whisper-cli root/Applications/Kuldur.app/Contents/Resources/tools/whisper/
+          cp skills/README.md root/Applications/Kuldur.app/Contents/Resources/skills/
+          printf '%s\n' '#!/bin/sh' 'HERE="$(cd "$(dirname "$0")" && pwd)"' 'export KULDUR_ROOT="$HERE/../Resources"' 'exec "$HERE/kuldur" --serve --open' > root/Applications/Kuldur.app/Contents/MacOS/KuldurLauncher
+          chmod +x root/Applications/Kuldur.app/Contents/MacOS/*
+          printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>KuldurLauncher</string><key>CFBundleIdentifier</key><string>ai.kuldur.workbench</string><key>CFBundleName</key><string>Kuldur</string><key>CFBundleVersion</key><string>'"$version"'</string><key>CFBundleShortVersionString</key><string>'"$version"'</string></dict></plist>' > root/Applications/Kuldur.app/Contents/Info.plist
+          printf '%s\n' '#!/bin/sh' 'user="$(stat -f %Su /dev/console)"' '[ "$user" = root ] || chown -R "$user":staff /Applications/Kuldur.app' > scripts/postinstall
           chmod +x scripts/postinstall
-          pkgbuild --root root --scripts scripts --identifier ai.forge.workbench --version "$version" "dist/Forge-$version-macos-${{ matrix.arch }}.pkg"
-          tar -C root/Applications -czf "dist/Forge-$version-macos-${{ matrix.arch }}.tar.gz" Forge.app
+          pkgbuild --root root --scripts scripts --identifier ai.kuldur.workbench --version "$version" "dist/Kuldur-$version-macos-${{ matrix.arch }}.pkg"
+          tar -C root/Applications -czf "dist/Kuldur-$version-macos-${{ matrix.arch }}.tar.gz" Kuldur.app
       - uses: actions/upload-artifact@v4
         with: { name: "macos-${{ matrix.arch }}", path: dist/* }
 
@@ -179,22 +179,22 @@ jobs:
           set -euxo pipefail
           version="$VERSION"
           cargo build --release
-          mkdir -p dist deb/DEBIAN deb/opt/forge/{config,brain/vault,skills,workspace,tools/whisper} deb/usr/share/applications portable/Forge/{config,brain/vault,skills,workspace,tools/whisper}
-          cp target/release/forge dist/forge-linux-x86_64
-          cp target/release/forge deb/opt/forge/forge
-          cp target/release/forge portable/Forge/forge
-          cp whisper-bundle/whisper-cli deb/opt/forge/tools/whisper/
-          cp whisper-bundle/whisper-cli portable/Forge/tools/whisper/
-          cp config/config.example.yaml deb/opt/forge/config/
-          cp config/config.example.yaml portable/Forge/config/
-          cp brain/README.md deb/opt/forge/brain/
-          cp brain/README.md portable/Forge/brain/
-          cp skills/README.md deb/opt/forge/skills/
-          cp skills/README.md portable/Forge/skills/
-          cp packaging/linux/forge.desktop deb/usr/share/applications/
-          printf 'Package: forge\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: Forge\nDescription: Local AI workbench\n' "$version" > deb/DEBIAN/control
-          dpkg-deb --build --root-owner-group deb "dist/forge_${version}_amd64.deb"
-          tar -C portable -czf "dist/Forge-$version-linux-x86_64.tar.gz" Forge
+          mkdir -p dist deb/DEBIAN deb/opt/kuldur/{config,brain/vault,skills,workspace,tools/whisper} deb/usr/share/applications portable/Kuldur/{config,brain/vault,skills,workspace,tools/whisper}
+          cp target/release/kuldur dist/kuldur-linux-x86_64
+          cp target/release/kuldur deb/opt/kuldur/kuldur
+          cp target/release/kuldur portable/Kuldur/kuldur
+          cp whisper-bundle/whisper-cli deb/opt/kuldur/tools/whisper/
+          cp whisper-bundle/whisper-cli portable/Kuldur/tools/whisper/
+          cp config/config.example.yaml deb/opt/kuldur/config/
+          cp config/config.example.yaml portable/Kuldur/config/
+          cp brain/README.md deb/opt/kuldur/brain/
+          cp brain/README.md portable/Kuldur/brain/
+          cp skills/README.md deb/opt/kuldur/skills/
+          cp skills/README.md portable/Kuldur/skills/
+          cp packaging/linux/kuldur.desktop deb/usr/share/applications/
+          printf 'Package: kuldur\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: Kuldur\nDescription: Local AI workbench\n' "$version" > deb/DEBIAN/control
+          dpkg-deb --build --root-owner-group deb "dist/kuldur_${version}_amd64.deb"
+          tar -C portable -czf "dist/Kuldur-$version-linux-x86_64.tar.gz" Kuldur
       - uses: actions/upload-artifact@v4
         with: { name: linux, path: dist/* }
 
