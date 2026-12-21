@@ -31,3 +31,16 @@ pub fn runtime_root() -> std::path::PathBuf {
     }
     std::path::PathBuf::from(ROOT)
 }
+
+/// Pick the TLS provider for https requests (updates, model downloads).
+/// Safe to call more than once.
+#[allow(deprecated)] // the replacement adds post-quantum suites we do not need
+pub fn init_tls() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+/// Every HTTP client starts here so https always has a TLS provider.
+pub fn http_builder() -> reqwest::ClientBuilder {
+    init_tls();
+    reqwest::Client::builder()
+}

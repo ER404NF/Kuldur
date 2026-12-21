@@ -1174,7 +1174,7 @@ mod tests {
             })],
         )
         .await;
-        let client = reqwest::Client::new();
+        let client = crate::http_builder().build().unwrap();
         let base = format!("http://{address}");
         let created: Value = client
             .post(format!("{base}/api/chats"))
@@ -1226,7 +1226,7 @@ mod tests {
         let workspace = temp.path().join("workspace");
         fs::create_dir(&workspace).unwrap();
         let (address, server) = start_test_server(workspace.clone(), vec![]).await;
-        let client = reqwest::Client::new();
+        let client = crate::http_builder().build().unwrap();
         let url = format!("http://{address}/api/permissions");
         let initial: PermissionsDocument = client
             .get(&url)
@@ -1284,7 +1284,7 @@ mod tests {
         let (address, server) =
             start_test_server_with_auth(workspace, vec![], AuthState::protected(token).unwrap())
                 .await;
-        let client = reqwest::Client::new();
+        let client = crate::http_builder().build().unwrap();
         let permissions_url = format!("http://{address}/api/permissions");
         assert_eq!(
             client.get(&permissions_url).send().await.unwrap().status(),

@@ -72,7 +72,7 @@ pub struct Ollama {
 
 impl Ollama {
     pub fn new(config: &Config) -> Result<Self, ModelError> {
-        let client = reqwest::Client::builder()
+        let client = crate::http_builder()
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(600))
             .timeout(Duration::from_secs(660))
@@ -236,7 +236,7 @@ pub struct LlamaCpp {
 
 impl LlamaCpp {
     pub fn new(config: &Config) -> Result<Self, ModelError> {
-        let client = reqwest::Client::builder()
+        let client = crate::http_builder()
             .connect_timeout(Duration::from_secs(10))
             // A large model on a small machine can take many minutes per reply.
             .read_timeout(Duration::from_secs(1_200))

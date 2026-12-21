@@ -160,6 +160,7 @@ async fn turn(
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    kuldur::init_tls();
     let args = Args::parse();
     if let Some(target) = &args.finish_update {
         return kuldur::updater::finish_update(

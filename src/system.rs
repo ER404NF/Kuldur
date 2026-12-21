@@ -89,7 +89,7 @@ async fn vram() -> Option<Meter> {
 
 /// Models Ollama currently holds in memory. Empty for other backends.
 async fn loaded_models(host: &str) -> Vec<LoadedModel> {
-    let Ok(client) = reqwest::Client::builder()
+    let Ok(client) = crate::http_builder()
         .timeout(Duration::from_secs(2))
         .build()
     else {
@@ -269,7 +269,7 @@ pub async fn close_apps(names: &[String]) -> CloseReport {
 /// Make Ollama drop every model from memory right now.
 pub async fn unload_models(host: &str) -> usize {
     let loaded = loaded_models(host).await;
-    let Ok(client) = reqwest::Client::builder()
+    let Ok(client) = crate::http_builder()
         .timeout(Duration::from_secs(10))
         .build()
     else {

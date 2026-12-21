@@ -161,7 +161,7 @@ pub fn whisper_folder(root: &Path) -> PathBuf {
 }
 
 fn http(timeout: Duration) -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
+    Ok(crate::http_builder()
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(timeout)
         .build()?)

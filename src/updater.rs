@@ -69,7 +69,7 @@ fn platform_asset() -> Option<&'static str> {
 }
 
 fn client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
+    Ok(crate::http_builder()
         .user_agent(format!("Kuldur/{}", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(180))
