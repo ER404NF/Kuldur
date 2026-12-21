@@ -39,9 +39,14 @@ pub const BROWSER_TOOLS: &[&str] = &[
     "browser_tabs",
     "browser_switch_tab",
     "browser_close_tab",
+    "browser_scroll",
+    "browser_video",
+    "browser_look",
 ];
 
-const READ_LIMIT: usize = 8_000;
+const READ_LIMIT: usize = 9_000;
+/// Page text shown per read; the rest comes with browser_read `from`.
+const TEXT_PART: usize = 5_000;
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 static TAKEOVER: AtomicBool = AtomicBool::new(false);
@@ -55,6 +60,9 @@ pub fn set_takeover(on: bool) {
     if was && !on {
         STALE.store(true, Ordering::SeqCst);
     }
+    if was != on {
+        crate::live::status_changed();
+    }
 }
 
 pub fn takeover_active() -> bool {
@@ -63,6 +71,7 @@ pub fn takeover_active() -> bool {
 
 /// Close the browser window (used on shutdown and in tests).
 pub async fn shutdown() {
+    crate::live::clear();
     if let Some(mut session) = SESSION.lock().await.take() {
         if let Some(id) = session.fury.take() {
             // Fury owns the window: ask it to close the profile so its state stays right.
@@ -259,7 +268,7 @@ pub fn wrap_untrusted(source: &str, text: &str) -> String {
     )
 }
 
-fn encode_query(query: &str) -> String {
+pub(crate) fn encode_query(query: &str) -> String {
     let mut out = String::new();
     for byte in query.bytes() {
         match byte {
@@ -278,14 +287,15 @@ fn encode_query(query: &str) -> String {
 type Sink = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, Message>;
 type Pending = Arc<StdMutex<HashMap<u64, oneshot::Sender<Value>>>>;
 
-struct Cdp {
+pub(crate) struct Cdp {
     sink: Mutex<Sink>,
     pending: Pending,
     next: AtomicU64,
 }
 
 impl Cdp {
-    async fn connect(url: &str) -> Result<Self, String> {
+    /// Connect, and hand back the browser's own events (screen frames, new tabs...).
+    async fn connect(url: &str) -> Result<(Self, tokio::sync::mpsc::UnboundedReceiver<Value>), String> {
         let (stream, _) = tokio::time::timeout(Duration::from_secs(10), connect_async(url))
             .await
             .map_err(|_| "timed out connecting to the browser".to_string())?
@@ -293,24 +303,34 @@ impl Cdp {
         let (sink, mut reader) = stream.split();
         let pending: Pending = Arc::new(StdMutex::new(HashMap::new()));
         let map = pending.clone();
+        let (events_tx, events_rx) = tokio::sync::mpsc::unbounded_channel();
         tokio::spawn(async move {
             while let Some(Ok(message)) = reader.next().await {
-                if let Message::Text(text) = message
-                    && let Ok(value) = serde_json::from_str::<Value>(text.as_str())
-                        && let Some(id) = value.get("id").and_then(Value::as_u64)
-                            && let Some(tx) = map.lock().ok().and_then(|mut m| m.remove(&id)) {
-                                let _ = tx.send(value);
-                            }
+                let Message::Text(text) = message else { continue };
+                let Ok(value) = serde_json::from_str::<Value>(text.as_str()) else { continue };
+                match value.get("id").and_then(Value::as_u64) {
+                    Some(id) => {
+                        if let Some(tx) = map.lock().ok().and_then(|mut m| m.remove(&id)) {
+                            let _ = tx.send(value);
+                        }
+                    }
+                    None => {
+                        let _ = events_tx.send(value);
+                    }
+                }
             }
         });
-        Ok(Self {
-            sink: Mutex::new(sink),
-            pending,
-            next: AtomicU64::new(1),
-        })
+        Ok((
+            Self {
+                sink: Mutex::new(sink),
+                pending,
+                next: AtomicU64::new(1),
+            },
+            events_rx,
+        ))
     }
 
-    async fn call(&self, method: &str, params: Value, session: Option<&str>) -> Result<Value, String> {
+    pub(crate) async fn call(&self, method: &str, params: Value, session: Option<&str>) -> Result<Value, String> {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let mut message = json!({"id": id, "method": method, "params": params});
         if let Some(session) = session {
@@ -344,13 +364,133 @@ struct Tab {
 }
 
 struct Session {
-    cdp: Cdp,
+    cdp: Arc<Cdp>,
     /// The browser process Kuldur started; none for a Fury profile, which Fury owns.
     child: Option<Child>,
     /// The Fury profile id when this window is a Fury profile.
     fury: Option<String>,
     tabs: Vec<Tab>,
     current: usize,
+    /// Browser-wide settings applied to every tab (user agent without "Headless").
+    setup: Arc<TabSetup>,
+    /// Tabs pages opened by themselves (target=_blank), attached by the event loop.
+    opened: Arc<StdMutex<Vec<Tab>>>,
+    /// Links of the last page read, numbered for browser_open's `link`.
+    links: Vec<String>,
+}
+
+/// What every tab gets when Kuldur attaches to it.
+#[derive(Default)]
+struct TabSetup {
+    user_agent: Option<String>,
+}
+
+/// Prepare a tab for Kuldur: page events, the user agent, and no dialogs left hanging.
+async fn prepare_tab(cdp: &Cdp, setup: &TabSetup, session: &str) {
+    let _ = cdp.call("Page.enable", json!({}), Some(session)).await;
+    if let Some(agent) = &setup.user_agent {
+        let _ = cdp
+            .call("Emulation.setUserAgentOverride", json!({"userAgent": agent}), Some(session))
+            .await;
+    }
+}
+
+/// Show this tab in the Research view: stream its screen and stop the others.
+async fn show_live(cdp: &Arc<Cdp>, session: &str, others: &[String]) {
+    for other in others.iter().filter(|s| s.as_str() != session) {
+        let _ = cdp.call("Page.stopScreencast", json!({}), Some(other)).await;
+    }
+    let _ = cdp
+        .call(
+            "Page.startScreencast",
+            json!({"format":"jpeg", "quality":62, "maxWidth":1280, "maxHeight":900, "everyNthFrame":1}),
+            Some(session),
+        )
+        .await;
+    crate::live::set_target(cdp.clone(), session.to_string());
+}
+
+/// Handle what the browser reports by itself: screen frames for the Research
+/// view, the address of the shown page, tabs a page opened, and dialogs.
+fn spawn_event_loop(
+    cdp: Arc<Cdp>,
+    mut events: tokio::sync::mpsc::UnboundedReceiver<Value>,
+    setup: Arc<TabSetup>,
+    opened: Arc<StdMutex<Vec<Tab>>>,
+) {
+    let weak = Arc::downgrade(&cdp);
+    drop(cdp);
+    tokio::spawn(async move {
+        let mut last_frame = std::time::Instant::now();
+        while let Some(event) = events.recv().await {
+            let Some(cdp) = weak.upgrade() else { break };
+            let method = event.get("method").and_then(Value::as_str).unwrap_or("");
+            let params = event.get("params").cloned().unwrap_or(Value::Null);
+            let tab = event.get("sessionId").and_then(Value::as_str).map(str::to_string);
+            match method {
+                "Page.screencastFrame" => {
+                    let Some(tab) = tab else { continue };
+                    if crate::live::is_current(&tab)
+                        && let Some(data) = params.get("data").and_then(Value::as_str)
+                    {
+                        crate::live::frame(data, params.get("metadata").unwrap_or(&Value::Null));
+                    }
+                    // Pace the stream to about 15 frames a second: Chrome waits for the ack.
+                    let wait = Duration::from_millis(66).saturating_sub(last_frame.elapsed());
+                    last_frame = std::time::Instant::now();
+                    let ack = params.get("sessionId").cloned().unwrap_or(Value::Null);
+                    tokio::spawn(async move {
+                        tokio::time::sleep(wait).await;
+                        let _ = cdp.call("Page.screencastFrameAck", json!({"sessionId": ack}), Some(&tab)).await;
+                    });
+                }
+                "Page.frameNavigated" => {
+                    let frame = params.get("frame").unwrap_or(&Value::Null);
+                    if frame.get("parentId").is_none()
+                        && tab.as_deref().is_some_and(crate::live::is_current)
+                        && let Some(url) = frame.get("url").and_then(Value::as_str)
+                    {
+                        crate::live::set_url(url);
+                    }
+                }
+                "Page.javascriptDialogOpening" => {
+                    // An alert or confirm would freeze the page for everyone: dismiss it.
+                    let leave = params.get("type").and_then(Value::as_str) == Some("beforeunload");
+                    if let Some(tab) = tab {
+                        tokio::spawn(async move {
+                            let _ = cdp.call("Page.handleJavaScriptDialog", json!({"accept": leave}), Some(&tab)).await;
+                        });
+                    }
+                }
+                "Target.targetCreated" => {
+                    let info = params.get("targetInfo").unwrap_or(&Value::Null);
+                    let is_popup = info.get("type").and_then(Value::as_str) == Some("page")
+                        && info.get("openerId").and_then(Value::as_str).is_some_and(|o| !o.is_empty());
+                    let Some(target) = info.get("targetId").and_then(Value::as_str).map(str::to_string) else { continue };
+                    if !is_popup {
+                        continue;
+                    }
+                    let (setup, opened) = (setup.clone(), opened.clone());
+                    tokio::spawn(async move {
+                        let Ok(reply) = cdp
+                            .call("Target.attachToTarget", json!({"targetId": target, "flatten": true}), None)
+                            .await
+                        else {
+                            return;
+                        };
+                        let Some(session) = reply.get("sessionId").and_then(Value::as_str).map(str::to_string) else { return };
+                        prepare_tab(&cdp, &setup, &session).await;
+                        let shown: Vec<String> = crate::live::current_session().into_iter().collect();
+                        show_live(&cdp, &session, &shown).await;
+                        if let Ok(mut list) = opened.lock() {
+                            list.push(Tab { target, session });
+                        }
+                    });
+                }
+                _ => {}
+            }
+        }
+    });
 }
 
 fn browser_settings_file() -> PathBuf {
@@ -377,6 +517,9 @@ pub struct Choice {
     /// The Fury profile id to open for "Fury".
     #[serde(default)]
     pub fury_profile: Option<String>,
+    /// Also show Chrome in a window of its own (it always shows in the Research view).
+    #[serde(default)]
+    pub window: bool,
 }
 
 pub fn choice() -> Choice {
@@ -441,6 +584,17 @@ pub async fn set_choice(kind: Kind, fury_profile: Option<String>) -> Result<(), 
     }
     save_choice(&saved)?;
     if changed {
+        shutdown().await;
+    }
+    Ok(())
+}
+
+/// Owner choice: give Chrome a window of its own as well. Restarts the browser.
+pub async fn set_window(on: bool) -> Result<(), String> {
+    let mut saved = choice();
+    if saved.window != on {
+        saved.window = on;
+        save_choice(&saved)?;
         shutdown().await;
     }
     Ok(())
@@ -566,12 +720,23 @@ async fn launch(profile: &Path) -> Result<Session, String> {
         .arg("--remote-debugging-port=0")
         .arg("--remote-debugging-address=127.0.0.1")
         .arg(format!("--user-data-dir={}", profile.display()))
-        .args(["--no-first-run", "--no-default-browser-check", "--disable-sync", "about:blank"])
+        .args([
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-sync",
+            // Videos may start without a click; the Research view keeps painting when hidden.
+            "--autoplay-policy=no-user-gesture-required",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
+            "--window-size=1280,860",
+        ])
+        .arg("about:blank")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    if std::env::var("KULDUR_BROWSER_HEADLESS").is_ok() {
+    // By default the browser lives only in the Research view, with no window of its own.
+    if std::env::var("KULDUR_BROWSER_HEADLESS").is_ok() || !choice().window {
         command.arg("--headless=new");
     }
     let child = command.spawn().map_err(|e| format!("could not start the browser: {e}"))?;
@@ -591,12 +756,24 @@ async fn launch(profile: &Path) -> Result<Session, String> {
 }
 
 async fn connect(endpoint: &str, child: Option<Child>, fury: Option<String>) -> Result<Session, String> {
-    let cdp = Cdp::connect(endpoint).await?;
+    let (cdp, events) = Cdp::connect(endpoint).await?;
+    let cdp = Arc::new(cdp);
     // Downloads are never allowed in M3.
     let _ = cdp
         .call("Browser.setDownloadBehavior", json!({"behavior":"deny"}), None)
         .await;
-    let mut session = Session { cdp, child, fury, tabs: Vec::new(), current: 0 };
+    // A browser without a window says "HeadlessChrome"; sites treat that as a bot.
+    let version = cdp.call("Browser.getVersion", json!({}), None).await.unwrap_or(Value::Null);
+    let user_agent = version
+        .get("userAgent")
+        .and_then(Value::as_str)
+        .filter(|ua| ua.contains("HeadlessChrome"))
+        .map(|ua| ua.replace("HeadlessChrome", "Chrome"));
+    let setup = Arc::new(TabSetup { user_agent });
+    let opened = Arc::new(StdMutex::new(Vec::new()));
+    spawn_event_loop(cdp.clone(), events, setup.clone(), opened.clone());
+    let _ = cdp.call("Target.setDiscoverTargets", json!({"discover": true}), None).await;
+    let mut session = Session { cdp, child, fury, tabs: Vec::new(), current: 0, setup, opened, links: Vec::new() };
     session.adopt_first_tab().await?;
     Ok(session)
 }
@@ -620,9 +797,28 @@ impl Session {
             .and_then(Value::as_str)
             .ok_or("browser gave no session id")?
             .to_string();
+        prepare_tab(&self.cdp, &self.setup, &session).await;
         self.tabs.push(Tab { target, session });
         self.current = self.tabs.len() - 1;
+        self.show_current().await;
         Ok(())
+    }
+
+    /// Stream the current tab to the Research view.
+    async fn show_current(&self) {
+        if let Some(tab) = self.tabs.get(self.current) {
+            let others: Vec<String> = self.tabs.iter().map(|t| t.session.clone()).collect();
+            show_live(&self.cdp, &tab.session, &others).await;
+        }
+    }
+
+    /// Take in tabs that pages opened by themselves; the newest becomes current.
+    fn adopt_opened(&mut self) {
+        let opened: Vec<Tab> = self.opened.lock().map(|mut list| list.drain(..).collect()).unwrap_or_default();
+        for tab in opened {
+            self.tabs.push(tab);
+            self.current = self.tabs.len() - 1;
+        }
     }
 
     async fn adopt_first_tab(&mut self) -> Result<(), String> {
@@ -692,6 +888,29 @@ impl Session {
             }
         })
         .await;
+        // Script-built pages (video sites, apps) fill in after "complete": give them a moment.
+        let _ = tokio::time::timeout(Duration::from_secs(6), async {
+            loop {
+                let filled = self
+                    .eval("(document.body ? document.body.innerText.trim().length : 0) > 200")
+                    .await
+                    .ok()
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                if filled {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        // Cookie walls block pages and videos: decline what is not needed.
+        if let Ok(Value::String(pressed)) = self.eval(include_str!("scripts/consent.js")).await
+            && !pressed.is_empty()
+        {
+            tokio::time::sleep(Duration::from_millis(1_200)).await;
+        }
         // A redirect may land somewhere forbidden; refuse and leave the page.
         let landed = self.location().await.unwrap_or_default();
         if !landed.is_empty() && landed != "about:blank"
@@ -706,14 +925,276 @@ impl Session {
         Ok(self.eval("location.href").await?.as_str().unwrap_or("").to_string())
     }
 
-    async fn read(&self) -> Result<String, String> {
-        let value = self
-            .eval("({url:location.href,title:document.title,text:document.body?document.body.innerText:''})")
+    /// The page as the model sees it: search results or page text (a part at a
+    /// time), and numbered links it can open with browser_open `link`.
+    async fn read(&mut self) -> Result<String, String> {
+        self.read_from(Some(0)).await
+    }
+
+    /// Read from a character offset, or (None) from what is on the screen now.
+    async fn read_from(&mut self, from: Option<usize>) -> Result<String, String> {
+        let page = self.eval(include_str!("scripts/page.js")).await?;
+        let from = from.unwrap_or_else(|| page.get("at").and_then(Value::as_u64).unwrap_or(0) as usize);
+        let get = |key: &str| page.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+        let (url, title, text) = (get("url"), get("title"), get("text"));
+        let mut out = format!("Title: {title}\nAddress: {url}\n");
+        let mut links = Vec::new();
+        let results = page.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
+        if !results.is_empty() {
+            out.push_str("\nSearch results. Open the useful ones with browser_open link=N and read them before answering:\n");
+            for result in &results {
+                let link = result.get("url").and_then(Value::as_str).unwrap_or("").to_string();
+                links.push(link.clone());
+                out.push_str(&format!(
+                    "[{}] {}\n    {}\n    {}\n",
+                    links.len(),
+                    result.get("title").and_then(Value::as_str).unwrap_or(""),
+                    link,
+                    result.get("snippet").and_then(Value::as_str).unwrap_or("")
+                ));
+            }
+        }
+        if page.get("video").and_then(Value::as_bool) == Some(true) {
+            out.push_str("\nThis page has a video. browser_video can play it and get its transcript.\n");
+        }
+        if results.is_empty() {
+            let total = text.chars().count();
+            let from = from.min(total);
+            let part: String = text.chars().skip(from).take(TEXT_PART).collect();
+            let to = from + part.chars().count();
+            out.push_str(&format!("\nPage text (characters {from}-{to} of {total}):\n{part}\n"));
+            if to < total {
+                out.push_str(&format!("[More text: browser_read from={to}]\n"));
+            }
+        }
+        let page_links = page.get("links").and_then(Value::as_array).cloned().unwrap_or_default();
+        if !page_links.is_empty() {
+            out.push_str("\nLinks on this page (browser_open link=N):\n");
+            let mut budget = 2_000usize;
+            for item in &page_links {
+                let link = item.get("url").and_then(Value::as_str).unwrap_or("").to_string();
+                let line = format!("[{}] {} - {}\n", links.len() + 1, item.get("label").and_then(Value::as_str).unwrap_or(""), link);
+                if line.len() > budget {
+                    break;
+                }
+                budget -= line.len();
+                links.push(link);
+                out.push_str(&line);
+            }
+        }
+        self.links = links;
+        Ok(wrap_untrusted(&url, &out))
+    }
+
+    /// A real mouse click at a point of the page, shown with Kuldur's cursor.
+    async fn click_at(&self, x: f64, y: f64) -> Result<(), String> {
+        let id = self.session_id()?;
+        crate::live::cursor(x, y, "click");
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        self.cdp
+            .call("Input.dispatchMouseEvent", json!({"type":"mouseMoved", "x":x, "y":y, "button":"none"}), Some(&id))
             .await?;
-        let url = value.get("url").and_then(Value::as_str).unwrap_or("");
-        let title = value.get("title").and_then(Value::as_str).unwrap_or("");
-        let text = value.get("text").and_then(Value::as_str).unwrap_or("");
-        Ok(wrap_untrusted(url, &format!("Title: {title}\n\n{text}")))
+        for kind in ["mousePressed", "mouseReleased"] {
+            self.cdp
+                .call(
+                    "Input.dispatchMouseEvent",
+                    json!({"type":kind, "x":x, "y":y, "button":"left", "buttons": if kind == "mousePressed" {1} else {0}, "clickCount":1}),
+                    Some(&id),
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Find an element, scroll it into view and click it like a person would.
+    /// Falls back to a script click when something covers the element.
+    async fn click_element(&self, selector: &str, text: &str, mode: &str) -> Result<(), String> {
+        let info = self.eval(&element_script(selector, text, "locate")).await?;
+        if info.get("found").and_then(Value::as_bool) != Some(true) {
+            return Err("no matching element on the page".into());
+        }
+        let point = (info.get("x").and_then(Value::as_f64), info.get("y").and_then(Value::as_f64));
+        match (info.get("visible").and_then(Value::as_bool), point) {
+            (Some(true), (Some(x), Some(y))) => self.click_at(x, y).await?,
+            _ => {
+                if let (Some(x), Some(y)) = point {
+                    crate::live::cursor(x, y, "click");
+                }
+                self.eval(&element_script(selector, text, mode)).await?;
+            }
+        }
+        if mode == "focus" {
+            self.eval(&element_script(selector, text, "focus")).await?;
+        }
+        Ok(())
+    }
+
+    async fn scroll(&self, down: bool, pages: f64) -> Result<(), String> {
+        let id = self.session_id()?;
+        let size = self.eval("({w: innerWidth, h: innerHeight})").await?;
+        let (w, h) = (
+            size.get("w").and_then(Value::as_f64).unwrap_or(1280.0),
+            size.get("h").and_then(Value::as_f64).unwrap_or(800.0),
+        );
+        let (x, y) = (w / 2.0, h / 2.0);
+        crate::live::cursor(x, y, if down { "scroll down" } else { "scroll up" });
+        let delta = h * 0.85 * pages.clamp(0.25, 5.0) * if down { 1.0 } else { -1.0 };
+        self.cdp
+            .call("Input.dispatchMouseEvent", json!({"type":"mouseWheel", "x":x, "y":y, "deltaX":0, "deltaY":delta}), Some(&id))
+            .await?;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        Ok(())
+    }
+
+    /// A JPEG of the screen, or of a part of it (CSS pixels), as base64.
+    async fn screenshot(&self, clip: Option<(f64, f64, f64, f64)>) -> Result<String, String> {
+        let id = self.session_id()?;
+        let mut params = json!({"format": "jpeg", "quality": 72});
+        if let Some((x, y, width, height)) = clip {
+            params["clip"] = json!({"x": x, "y": y, "width": width, "height": height, "scale": 1});
+        }
+        let shot = self.cdp.call("Page.captureScreenshot", params, Some(&id)).await?;
+        shot.get("data")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| "the browser gave no screenshot".to_string())
+    }
+
+    /// Look at the screen with the vision model.
+    async fn look(&self, question: &str) -> Result<String, String> {
+        let shot = self.screenshot(None).await?;
+        let page = self.eval("({url: location.href, title: document.title})").await?;
+        let url = page.get("url").and_then(Value::as_str).unwrap_or("").to_string();
+        let title = page.get("title").and_then(Value::as_str).unwrap_or("");
+        let mut prompt = format!(
+            "This is a screenshot of the web page \"{title}\" ({url}). Describe what is on the screen: the layout, the main content, \
+             pictures and what they show, buttons and menus, any pop-up, and text that stands out. Be concrete and brief."
+        );
+        if !question.trim().is_empty() {
+            prompt.push_str(&format!(" Then answer this about the screen: {}", question.trim()));
+        }
+        let seen = crate::senses::look(&[shot], &prompt).await?;
+        Ok(wrap_untrusted(&url, &format!("What Kuldur sees on the screen now:\n{seen}")))
+    }
+
+    /// Watch the video for a while: frames for the vision model, sound for whisper.
+    async fn watch(&self, seconds: f64) -> Result<String, String> {
+        let seconds = if seconds > 0.0 { seconds.clamp(5.0, 90.0) } else { 20.0 };
+        let started = std::time::Instant::now();
+        let listen = format!("({})({seconds})", include_str!("scripts/listen.js").trim());
+        if self.eval(&listen).await?.as_str() == Some("no video") {
+            return Err("there is no video on this page".into());
+        }
+        let where_ = "(() => { const v = [...document.querySelectorAll('video')].sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]; \
+            if (!v) return null; const r = v.getBoundingClientRect(); \
+            const x = Math.max(0, r.left), y = Math.max(0, r.top), w = Math.min(innerWidth, r.right) - x, h = Math.min(innerHeight, r.bottom) - y; \
+            return {x, y, w, h, t: v.currentTime, title: document.title, url: location.href}; })()";
+        let count = ((seconds / 4.0).ceil() as usize).clamp(2, 8);
+        let gap = Duration::from_secs_f64(seconds / count as f64);
+        let mut frames = Vec::new();
+        let mut times = Vec::new();
+        let (mut title, mut url) = (String::new(), String::new());
+        for index in 0..count {
+            tokio::time::sleep(if index == 0 { gap / 2 } else { gap }).await;
+            let spot = self.eval(where_).await?;
+            let num = |k: &str| spot.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+            title = spot.get("title").and_then(Value::as_str).unwrap_or("").to_string();
+            url = spot.get("url").and_then(Value::as_str).unwrap_or("").to_string();
+            let clip = (num("w") >= 160.0 && num("h") >= 90.0).then(|| (num("x"), num("y"), num("w"), num("h")));
+            if index == 0 && let Some((x, y, w, h)) = clip {
+                crate::live::cursor(x + w / 2.0, y + h / 2.0, "watching");
+            }
+            frames.push(self.screenshot(clip).await?);
+            let t = num("t") as u64;
+            times.push(format!("{}:{:02}", t / 60, t % 60));
+        }
+        let left = Duration::from_secs_f64(seconds + 0.8).saturating_sub(started.elapsed());
+        tokio::time::sleep(left).await;
+        let audio = self.eval("window.__kuldurAudio").await.unwrap_or(Value::Null);
+
+        let mut out = format!("Watched \"{title}\" from {} to {}.\n", times[0], times[times.len() - 1]);
+        let prompt = format!(
+            "These {count} pictures are frames from the video \"{title}\", taken in order at {}. Go frame by frame: for each, say \
+             what is shown (people, places, objects, text on screen) and what is happening. Then say in two or three sentences \
+             what happens across the frames.",
+            times.join(", ")
+        );
+        match crate::senses::look(&frames, &prompt).await {
+            Ok(seen) => out.push_str(&format!("\nWhat Kuldur saw, frame by frame:\n{seen}\n")),
+            Err(error) => out.push_str(&format!("\nKuldur could not see the frames: {error}\n")),
+        }
+        match (audio.get("wav").and_then(Value::as_str), audio.get("error").and_then(Value::as_str)) {
+            (Some(wav), _) if audio.get("peak").and_then(Value::as_f64).unwrap_or(1.0) < 0.002 => {
+                let _ = wav;
+                out.push_str("\nWhat Kuldur heard: silence (no sound came from the video).\n");
+            }
+            (Some(wav), _) => match crate::senses::hear(wav).await {
+                Ok(text) if !text.trim().is_empty() => out.push_str(&format!("\nWhat Kuldur heard (speech, written down by whisper):\n{text}\n")),
+                Ok(_) => out.push_str("\nWhat Kuldur heard: sound, but no speech it could write down (music or noise).\n"),
+                Err(error) => out.push_str(&format!("\nKuldur could not hear the video: {error}\n")),
+            },
+            (None, Some(error)) => out.push_str(&format!("\nKuldur could not hear the video: {error}\n")),
+            _ => out.push_str("\nKuldur could not hear the video.\n"),
+        }
+        Ok(wrap_untrusted(&url, &out))
+    }
+
+    async fn video(&self, action: &str, seconds: f64, from: usize) -> Result<String, String> {
+        if action == "watch" {
+            return self.watch(seconds).await;
+        }
+        let script = format!(
+            "({})({}, {})",
+            include_str!("scripts/video.js").trim(),
+            serde_json::to_string(action).unwrap_or_else(|_| "\"info\"".into()),
+            seconds
+        );
+        let info = self.eval(&script).await?;
+        if info.get("found").and_then(Value::as_bool) != Some(true) {
+            return Err("there is no video on this page".into());
+        }
+        if matches!(action, "play" | "pause" | "seek")
+            && let (Some(x), Some(y)) = (info.get("x").and_then(Value::as_f64), info.get("y").and_then(Value::as_f64))
+        {
+            crate::live::cursor(x, y, action);
+        }
+        let get = |key: &str| info.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+        let flag = |key: &str| info.get(key).and_then(Value::as_bool).unwrap_or(false);
+        let mut out = format!(
+            "Video: {}\nPosition: {} of {} ({}{})\n",
+            get("title"),
+            get("time"),
+            get("duration"),
+            if flag("paused") { "paused" } else { "playing" },
+            if flag("muted") { ", muted" } else { "" }
+        );
+        let about = get("about");
+        if !about.is_empty() {
+            out.push_str(&format!("\nDescription:\n{about}\n"));
+        }
+        if action == "transcript" {
+            match info.get("transcript").filter(|t| !t.is_null()) {
+                Some(t) => {
+                    let text = t.get("text").and_then(Value::as_str).unwrap_or("");
+                    let total = text.chars().count();
+                    let from = from.min(total);
+                    let part: String = text.chars().skip(from).take(TEXT_PART + 1_000).collect();
+                    let to = from + part.chars().count();
+                    out.push_str(&format!(
+                        "\nTranscript from {} (characters {from}-{to} of {total}):\n{part}\n",
+                        t.get("source").and_then(Value::as_str).unwrap_or("the page")
+                    ));
+                    if to < total {
+                        out.push_str(&format!("[More: browser_video action=transcript from={to}]\n"));
+                    }
+                }
+                None => out.push_str(
+                    "\nNo transcript or captions are available for this video. Say so; you can only describe it from its title, description and the page.\n",
+                ),
+            }
+        }
+        let url = self.location().await.unwrap_or_default();
+        Ok(wrap_untrusted(&url, &out))
     }
 }
 
@@ -745,7 +1226,16 @@ fn element_script(selector: &str, text: &str, mode: &str) -> String {
   const sensitive = type === 'password' || auto.startsWith('cc-') || auto.includes('password');
   const info = {{found: true, kind, sensitive, href: el.href || '', download: el.hasAttribute('download'),
     label: (el.innerText || el.value || el.placeholder || '').trim().slice(0, 80)}};
-  if (mode === 'click') {{ el.scrollIntoView({{block: 'center'}}); el.click(); }}
+  if (mode === 'locate') {{
+    if (el.tagName === 'A') el.removeAttribute('target');
+    el.scrollIntoView({{block: 'center', inline: 'center'}});
+    const box = el.getBoundingClientRect();
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    info.x = x; info.y = y;
+    info.visible = box.width > 0 && box.height > 0 && !!hit && (hit === el || el.contains(hit) || hit.contains(el));
+  }}
+  if (mode === 'click') {{ if (el.tagName === 'A') el.removeAttribute('target'); el.scrollIntoView({{block: 'center'}}); el.click(); }}
   if (mode === 'focus') {{ el.scrollIntoView({{block: 'center'}}); el.focus(); if (el.select) el.select(); }}
   return info;
 }})({sel}, {txt}, {mode})"#
@@ -801,7 +1291,14 @@ pub async fn run(
             (Some(format!("https://duckduckgo.com/html/?q={}", encode_query(&query))), format!("search the web for \"{query}\""))
         }
         "browser_open" => {
-            let url = arg("url");
+            let mut url = arg("url");
+            if let Some(n) = args.get("link").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))) {
+                let links = SESSION.lock().await.as_ref().map(|s| s.links.clone()).unwrap_or_default();
+                match links.get((n as usize).wrapping_sub(1)) {
+                    Some(link) => url = link.clone(),
+                    None => return refuse("denied", format!("there is no link {n} on the last page read; read the page again")),
+                }
+            }
             match check_url(&url) {
                 Ok(url) => (Some(url.clone()), format!("open {url}")),
                 Err(why) => return refuse("denied", format!("cannot open that address: {why}")),
@@ -882,6 +1379,7 @@ pub async fn run(
         }
     }
     let session = guard.as_mut().expect("session just created");
+    session.adopt_opened();
     if !session.alive().await {
         *guard = None;
         return refuse("error", "the browser window was closed; run the command again to reopen it");
@@ -898,11 +1396,31 @@ pub async fn run(
         }
         "browser_read" => {
             STALE.store(false, Ordering::SeqCst);
-            session.read().await
+            let from = args.get("from").and_then(Value::as_u64).map(|n| n as usize);
+            session.read_from(from.or(Some(0))).await
+        }
+        "browser_look" => session.look(&arg("question")).await,
+        "browser_scroll" => {
+            let down = arg("direction") != "up";
+            let pages = args.get("pages").and_then(Value::as_f64).unwrap_or(1.0);
+            match session.scroll(down, pages).await {
+                Ok(()) => session.read_from(None).await,
+                Err(e) => Err(e),
+            }
+        }
+        "browser_video" => {
+            let action = match arg("action").as_str() {
+                a @ ("play" | "pause" | "seek" | "transcript" | "watch") => a.to_string(),
+                _ => "info".to_string(),
+            };
+            let seconds = args.get("seconds").and_then(Value::as_f64).unwrap_or(0.0);
+            let from = args.get("from").and_then(Value::as_u64).unwrap_or(0) as usize;
+            session.video(&action, seconds, from).await
         }
         "browser_click" => {
-            let result = session.eval(&element_script(&arg("selector"), &arg("text"), "click")).await;
-            tokio::time::sleep(Duration::from_millis(800)).await;
+            let result = session.click_element(&arg("selector"), &arg("text"), "click").await;
+            tokio::time::sleep(Duration::from_millis(900)).await;
+            session.adopt_opened();
             match result {
                 Err(e) => Err(e),
                 Ok(_) => {
@@ -914,17 +1432,17 @@ pub async fn run(
                             }
                             Err(format!("the click led to a blocked address ({why})"))
                         } else {
-                            session.read().await
+                            session.read_from(None).await
                         }
                     } else {
-                        session.read().await
+                        session.read_from(None).await
                     }
                 }
             }
         }
         "browser_type" => {
             let text = arg("text");
-            let focus = session.eval(&element_script(&arg("selector"), &arg("field"), "focus")).await;
+            let focus = session.click_element(&arg("selector"), &arg("field"), "focus").await;
             match (focus, session.session_id()) {
                 (Err(e), _) | (_, Err(e)) => Err(e),
                 (Ok(_), Ok(id)) => {
@@ -971,6 +1489,7 @@ pub async fn run(
                     .cdp
                     .call("Target.activateTarget", json!({"targetId":session.tabs[index].target}), None)
                     .await;
+                session.show_current().await;
                 Ok(format!("switched to tab {index}"))
             } else {
                 Err("no such tab index".into())
@@ -983,6 +1502,7 @@ pub async fn run(
                 let tab = session.tabs.remove(session.current);
                 let _ = session.cdp.call("Target.closeTarget", json!({"targetId":tab.target}), None).await;
                 session.current = session.current.saturating_sub(1).min(session.tabs.len() - 1);
+                session.show_current().await;
                 Ok("tab closed".into())
             }
         }
@@ -1163,6 +1683,48 @@ mod tests {
         // After handing back, clicking needs a fresh read first.
         let stale = run("browser_click", &json!({"text":"x"}), &sandbox, None, None, &mut state).await;
         assert!(stale.result.contains("browser_read first"), "{}", stale.result);
+    }
+
+    /// Real web: search, open a result by number, click, scroll and a YouTube
+    /// transcript. Run by hand: cargo test live_web_tools -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn live_web_tools() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: run on its own (--ignored, single test).
+        unsafe {
+            std::env::set_var("KULDUR_BROWSER_PROFILE", tmp.path().join("profile"));
+        }
+        let ws = tmp.path().join("workspace");
+        std::fs::create_dir(&ws).unwrap();
+        let sandbox = Sandbox::new(ws.clone(), vec![ws], vec![], true, None, None).unwrap();
+        let mut state = TurnState::default();
+        let mut yes = |_: &str, _: &str, _: bool| true;
+        let mut call = async |name: &str, args: Value| {
+            let out = run(name, &args, &sandbox, None, Some(&mut yes), &mut state).await;
+            println!("===== {name} {args}\n{}\n", out.result.chars().take(1_800).collect::<String>());
+            out.result
+        };
+        let found = call("browser_search", json!({"query": "gray wolf habitat"})).await;
+        assert!(found.contains("[1]"), "no numbered results");
+        let page = call("browser_open", json!({"link": 1})).await;
+        assert!(page.contains("Page text"), "result did not open");
+        call("browser_scroll", json!({"direction": "down", "pages": 2})).await;
+        call("browser_read", json!({"from": 5000})).await;
+        call("browser_open", json!({"url": "https://en.wikipedia.org/wiki/Wolf"})).await;
+        let clicked = call("browser_click", json!({"text": "Ecology"})).await;
+        assert!(!clicked.starts_with("ERROR"), "{clicked}");
+        call("browser_open", json!({"url": "https://www.youtube.com/watch?v=jNQXAC9IVRw"})).await;
+        call("browser_video", json!({"action": "play"})).await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        call("browser_video", json!({"action": "info"})).await;
+        let video = call("browser_video", json!({"action": "transcript"})).await;
+        assert!(video.contains("Video:"), "{video}");
+        call("browser_video", json!({"action": "seek", "seconds": 0})).await;
+        let watched = call("browser_video", json!({"action": "watch", "seconds": 12})).await;
+        assert!(watched.contains("heard") || watched.contains("hear"), "{watched}");
+        call("browser_look", json!({"question": "Is there a video player?"})).await;
+        shutdown().await;
     }
 
     #[test]

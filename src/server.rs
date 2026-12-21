@@ -412,6 +412,7 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
             post(api::transcribe).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
         )
         .route("/ws", get(websocket_upgrade))
+        .route("/ws/browser", get(browser_view_upgrade))
         .fallback(embedded_frontend)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -556,6 +557,58 @@ async fn websocket_upgrade(
     Ok(ws
         .on_upgrade(move |socket| websocket_session(socket, state))
         .into_response())
+}
+
+/// The live browser view on the Research tab: frames out, the owner's input in.
+async fn browser_view_upgrade(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    if !origin_allowed(&headers, &state.allowed_origins) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    if !state.auth.authenticated(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(ws.on_upgrade(browser_view_session).into_response())
+}
+
+async fn browser_view_session(socket: WebSocket) {
+    let (mut socket_tx, mut socket_rx) = socket.split();
+    let (first, mut feed) = crate::live::subscribe();
+    for message in first {
+        if socket_tx.send(Message::Text(message.to_string().into())).await.is_err() {
+            return;
+        }
+    }
+    loop {
+        tokio::select! {
+            outgoing = feed.recv() => match outgoing {
+                Ok(message) => {
+                    if socket_tx.send(Message::Text(message.to_string().into())).await.is_err() {
+                        break;
+                    }
+                }
+                // A slow viewer skips frames rather than falling behind.
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            },
+            incoming = socket_rx.next() => match incoming {
+                Some(Ok(Message::Text(text))) => {
+                    let Ok(message) = serde_json::from_str::<Value>(&text) else { continue };
+                    if let Err(error) = crate::live::input(&message).await {
+                        let reply = json!({"type": "error", "message": error}).to_string();
+                        if socket_tx.send(Message::Text(reply.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                Some(Ok(_)) => {}
+            },
+        }
+    }
 }
 
 fn origin_allowed(headers: &HeaderMap, allowed: &[String]) -> bool {

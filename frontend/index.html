@@ -94,18 +94,36 @@
       </div>
       <div id="panel-research" class="panel" role="tabpanel" hidden>
         <div class="research-bar">
-          <button id="open-browser" class="ghost" type="button">Open browser window</button>
-          <button id="takeover" class="ghost" type="button" aria-pressed="false">Take over browser</button>
-          <span id="takeover-note">Kuldur drives its own browser window.</span>
-        </div>
-        <section id="browser-program" class="browser-program" aria-label="Browser">
           <div id="browser-choices" class="browser-choices" role="radiogroup" aria-label="Browser">
             <button type="button" role="radio" data-kind="chrome" aria-checked="false">Chrome</button>
             <button type="button" role="radio" data-kind="safari" aria-checked="false">Safari</button>
             <button type="button" role="radio" data-kind="fury" aria-checked="false">Fury (AD)</button>
           </div>
-          <div id="browser-program-body"></div>
+          <button id="takeover" class="ghost" type="button" aria-pressed="false">Take control</button>
+        </div>
+        <section id="live" class="live" aria-label="Kuldur's browser">
+          <div class="live-bar">
+            <button id="live-back" class="icon" type="button" title="Back" aria-label="Back">&#8249;</button>
+            <button id="live-forward" class="icon" type="button" title="Forward" aria-label="Forward">&#8250;</button>
+            <button id="live-reload" class="icon" type="button" title="Reload" aria-label="Reload">&#8635;</button>
+            <form id="live-address"><input id="live-url" type="text" placeholder="Search or type an address" spellcheck="false" autocomplete="off" aria-label="Address"></form>
+            <button id="live-expand" class="icon" type="button" title="Bigger view" aria-label="Bigger view" aria-pressed="false">&#10530;</button>
+          </div>
+          <div id="live-screen" class="live-screen" tabindex="0">
+            <img id="live-img" alt="Kuldur's browser" draggable="false">
+            <div id="kuldur-cursor" class="kuldur-cursor" hidden aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 2l16 10.5-7 1.6 4.4 7.4-3 1.6-4.3-7.5L4 20z" /></svg>
+              <span>Kuldur</span>
+            </div>
+            <div class="live-empty">
+              <p>The browser is not running.</p>
+              <button id="open-browser" class="primary-button" type="button">Start browser</button>
+            </div>
+            <div class="live-owner">You are in control</div>
+          </div>
+          <p id="takeover-note" class="live-note">The browser starts when Kuldur searches, or press Start browser.</p>
         </section>
+        <div id="browser-program-body" class="browser-program"></div>
         <p class="empty">Searches and opened pages are listed here step by step.</p>
         <div id="research-output"></div>
       </div>

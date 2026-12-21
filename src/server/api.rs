@@ -254,6 +254,12 @@ pub async fn models_status(State(state): State<AppState>, headers: HeaderMap) ->
         "prefs": prefs,
         "installed": have,
         "suggestions": suggestions,
+        "vision": {
+            "name": crate::senses::VISION_MODEL,
+            "gigabytes": crate::senses::VISION_GIGABYTES,
+            "installed": crate::setup::has_model(&have, crate::senses::VISION_MODEL),
+            "in_use": crate::setup::has_model(&have, crate::senses::VISION_MODEL),
+        },
         "machine": {
             "ram": usage.ram.total,
             "vram": usage.vram.as_ref().map(|v| v.total),
@@ -363,6 +369,7 @@ pub async fn browser_status(State(state): State<AppState>, headers: HeaderMap) -
         "candidates": crate::browser::candidates().into_iter().map(|(label, path)| json!({"label": label, "path": path.display().to_string()})).collect::<Vec<_>>(),
         "fury_installed": crate::fury::agent().is_some(),
         "fury_profile": choice.fury_profile,
+        "window": choice.window,
         "open": crate::browser::is_open().await,
         "takeover": crate::browser::takeover_active(),
     })))
@@ -382,6 +389,8 @@ pub struct BrowserChoice {
     kind: Option<crate::browser::Kind>,
     path: Option<String>,
     fury_profile: Option<String>,
+    /// Also show Chrome in a window of its own.
+    window: Option<bool>,
 }
 
 pub async fn browser_set_path(
@@ -390,6 +399,10 @@ pub async fn browser_set_path(
     Json(request): Json<BrowserChoice>,
 ) -> ApiResult<Value> {
     owner(&state, &headers)?;
+    if let Some(on) = request.window {
+        crate::browser::set_window(on).await.map_err(|e| bad(anyhow::anyhow!(e)))?;
+        return Ok(Json(json!({})));
+    }
     match request.kind {
         Some(kind) => crate::browser::set_choice(kind, request.fury_profile).await,
         None => {

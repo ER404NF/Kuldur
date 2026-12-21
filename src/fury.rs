@@ -249,7 +249,7 @@ pub async fn start(id: &str) -> Result<String, String> {
     {
         return Ok(endpoint);
     }
-    call("fury_start_profile", json!({"profile": id})).await?;
+    call("fury_start_profile", json!({"profile": id, "background": true})).await?;
     for _ in 0..75 {
         if let Some(endpoint) = devtools_endpoint(id).await
             && reachable(&endpoint).await

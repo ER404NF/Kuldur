@@ -286,7 +286,10 @@
   function selectTab(name) {
     $$("#tabs button").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.tab === name)));
     ["terminal", "code", "research"].forEach((view) => ($(`#panel-${view}`).hidden = view !== name));
-    if (name === "research") syncBrowser();
+    if (name === "research") {
+      syncBrowser();
+      paintFrame();
+    }
   }
 
   function openWork(open) {
@@ -981,6 +984,26 @@
       body.append(card);
     });
 
+    if (data.vision) {
+      body.append(el("h4", "", "Seeing"));
+      body.append(el("p", "note", "Lets Kuldur look at web pages and at video frames on the Research tab. It loads only while Kuldur looks, then frees the memory. Hearing uses the built-in speech program and needs no download."));
+      const card = el("div", "model-card");
+      const meta = el("div", "meta");
+      meta.append(el("strong", "", data.vision.name), el("div", "note", `Vision model, about ${data.vision.gigabytes} GB.`));
+      card.append(meta);
+      if (data.vision.installed) card.append(el("span", "note", data.vision.in_use ? "Installed, in use" : "Installed"));
+      else {
+        const get = button("Download", "primary-button", async () => {
+          await api("/api/models/pull", { method: "POST", json: { name: data.vision.name } });
+          await renderModels();
+          pollModelJob();
+        });
+        get.disabled = running || data.ollama_running === false;
+        card.append(get);
+      }
+      body.append(card);
+    }
+
     body.append(el("h4", "", "Any other Ollama model"));
     const custom = el("div", "row");
     const field = el("input");
@@ -993,7 +1016,7 @@
     }));
     body.append(custom);
 
-    const chosen = new Set([data.prefs.fast, data.prefs.balanced, data.prefs.deep]);
+    const chosen = new Set([data.prefs.fast, data.prefs.balanced, data.prefs.deep, data.vision && data.vision.name]);
     const spare = data.installed.filter((name) => !chosen.has(name) && !name.startsWith("nomic-embed"));
     if (spare.length) {
       body.append(el("h4", "", "Installed but not in use"));
@@ -1268,29 +1291,183 @@
   const takeover = $("#takeover");
   function showTakeover(on) {
     takeover.setAttribute("aria-pressed", String(on));
-    takeover.textContent = on ? "Give control back" : "Take over browser";
+    takeover.textContent = on ? "Give control back" : "Take control";
+    $("#live").classList.toggle("owner", on);
+  }
+  function showNote(status) {
+    $("#takeover-note").textContent = !status.available
+      ? status.kind === "fury"
+        ? "Pick a Fury profile below."
+        : status.kind === "safari"
+          ? "Safari is for you to browse. Kuldur cannot drive it."
+          : "Chrome was not found. See below."
+      : status.takeover
+        ? "You are in control. Kuldur is paused."
+        : status.open
+          ? "Kuldur is browsing. Click the page to take control."
+          : "The browser starts when Kuldur searches, or press Start browser.";
   }
   async function syncBrowser() {
-    const note = $("#takeover-note");
     try {
       const status = await api("/api/browser");
       showTakeover(status.takeover);
       renderBrowserProgram(status);
-      note.textContent = !status.available
-        ? status.kind === "fury"
-          ? "Pick a Fury profile below."
-          : status.kind === "safari"
-            ? "Safari is for you to browse. Press Open browser window."
-            : "Chrome was not found. See below."
-        : status.takeover
-          ? "You are in control. Kuldur is paused."
-          : status.open
-            ? "Kuldur's browser window is open. It drives this window."
-            : "No browser window yet. It opens when Kuldur searches, or press Open browser window.";
+      showNote(status);
     } catch {
-      note.textContent = "Could not read the browser state.";
+      $("#takeover-note").textContent = "Could not read the browser state.";
     }
   }
+
+  // ---------------------------------------------------------------- live view
+  // The browser's screen streams in as JPEG frames; the owner's mouse and keys
+  // go back the same way. Any click, key or scroll hands control to the owner.
+  const live = { socket: null, width: 1280, height: 860, takeover: false, running: false, frame: null, lastMove: 0 };
+  const liveImg = $("#live-img");
+  const liveScreen = $("#live-screen");
+  const kuldurCursor = $("#kuldur-cursor");
+
+  function liveSend(message) {
+    if (live.socket && live.socket.readyState === WebSocket.OPEN) live.socket.send(JSON.stringify(message));
+  }
+
+  function liveVisible() {
+    return app.classList.contains("work-open") && !$("#panel-research").hidden && !document.hidden;
+  }
+
+  function paintFrame() {
+    if (live.frame && liveVisible()) {
+      liveImg.src = `data:image/jpeg;base64,${live.frame}`;
+      live.frame = null;
+    }
+  }
+
+  function placeCursor(x, y) {
+    const box = liveImg.getBoundingClientRect();
+    const host = liveScreen.getBoundingClientRect();
+    if (!box.width) return;
+    const left = box.left - host.left + (x / live.width) * box.width;
+    const top = box.top - host.top + (y / live.height) * box.height;
+    kuldurCursor.style.transform = `translate(${left}px, ${top}px)`;
+  }
+
+  function onLiveMessage(message) {
+    if (message.type === "frame") {
+      live.width = message.width || live.width;
+      live.height = message.height || live.height;
+      live.frame = message.data;
+      paintFrame();
+      $("#live").classList.add("has-frame");
+    } else if (message.type === "status") {
+      live.running = message.running;
+      live.takeover = message.takeover;
+      $("#live").classList.toggle("running", message.running);
+      if (!message.running) $("#live").classList.remove("has-frame");
+      const field = $("#live-url");
+      if (document.activeElement !== field) field.value = message.url && message.url !== "about:blank" ? message.url : "";
+      showTakeover(message.takeover);
+      if (browserStatus) showNote({ ...browserStatus, takeover: message.takeover, open: message.running });
+    } else if (message.type === "cursor") {
+      kuldurCursor.hidden = false;
+      kuldurCursor.querySelector("span").textContent = `Kuldur · ${message.action}`;
+      placeCursor(message.x, message.y);
+      kuldurCursor.classList.remove("acting");
+      void kuldurCursor.offsetWidth;
+      kuldurCursor.classList.add("acting");
+    } else if (message.type === "error") {
+      toast(message.message);
+    }
+  }
+
+  function connectLive() {
+    if (live.socket) return;
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(`${protocol}//${window.location.host}/ws/browser`);
+    live.socket = socket;
+    socket.addEventListener("message", (event) => {
+      try {
+        onLiveMessage(JSON.parse(event.data));
+      } catch {
+        /* ignore a bad message */
+      }
+    });
+    socket.addEventListener("close", () => {
+      live.socket = null;
+      window.setTimeout(connectLive, 1500);
+    });
+  }
+
+  function pagePoint(event) {
+    const box = liveImg.getBoundingClientRect();
+    return {
+      x: Math.round(((event.clientX - box.left) / box.width) * live.width),
+      y: Math.round(((event.clientY - box.top) / box.height) * live.height),
+    };
+  }
+  function modifierBits(event) {
+    return (event.altKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.metaKey ? 4 : 0) | (event.shiftKey ? 8 : 0);
+  }
+  const mouseButton = (event) => ["left", "middle", "right"][event.button] || "none";
+
+  liveImg.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    liveScreen.focus();
+    liveImg.setPointerCapture(event.pointerId);
+    liveSend({ type: "mouse", event: "mousePressed", ...pagePoint(event), button: mouseButton(event), buttons: event.buttons, clickCount: event.detail || 1, modifiers: modifierBits(event) });
+  });
+  liveImg.addEventListener("pointerup", (event) => {
+    liveSend({ type: "mouse", event: "mouseReleased", ...pagePoint(event), button: mouseButton(event), buttons: event.buttons, clickCount: event.detail || 1, modifiers: modifierBits(event) });
+  });
+  liveImg.addEventListener("pointermove", (event) => {
+    if (!live.takeover) return;
+    const now = performance.now();
+    if (now - live.lastMove < 40) return;
+    live.lastMove = now;
+    liveSend({ type: "mouse", event: "mouseMoved", ...pagePoint(event), button: event.buttons ? "left" : "none", buttons: event.buttons, modifiers: modifierBits(event) });
+  });
+  liveImg.addEventListener("contextmenu", (event) => event.preventDefault());
+  liveImg.addEventListener("dragstart", (event) => event.preventDefault());
+  liveScreen.addEventListener("wheel", (event) => {
+    if (!live.running) return;
+    event.preventDefault();
+    liveSend({ type: "wheel", ...pagePoint(event), dx: event.deltaX, dy: event.deltaY, modifiers: modifierBits(event) });
+  }, { passive: false });
+  liveScreen.addEventListener("keydown", (event) => {
+    if (!live.running) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") return; // the paste event sends the text
+    event.preventDefault();
+    const plain = event.key.length === 1 && !event.ctrlKey && !event.metaKey;
+    const text = plain ? event.key : event.key === "Enter" ? "\r" : "";
+    liveSend({ type: "key", down: true, key: event.key, code: event.code, keyCode: event.keyCode, text, modifiers: modifierBits(event) });
+  });
+  liveScreen.addEventListener("keyup", (event) => {
+    if (!live.running) return;
+    event.preventDefault();
+    liveSend({ type: "key", down: false, key: event.key, code: event.code, keyCode: event.keyCode, modifiers: modifierBits(event) });
+  });
+  liveScreen.addEventListener("paste", (event) => {
+    const text = event.clipboardData ? event.clipboardData.getData("text") : "";
+    if (text) {
+      event.preventDefault();
+      liveSend({ type: "text", text });
+    }
+  });
+  $("#live-address").addEventListener("submit", guard(async (event) => {
+    event.preventDefault();
+    const url = $("#live-url").value.trim();
+    if (!url) return;
+    if (!live.running) await api("/api/browser/open", { method: "POST" });
+    liveSend({ type: "navigate", url });
+    $("#live-url").blur();
+  }));
+  $("#live-back").addEventListener("click", () => liveSend({ type: "back" }));
+  $("#live-forward").addEventListener("click", () => liveSend({ type: "forward" }));
+  $("#live-reload").addEventListener("click", () => liveSend({ type: "reload" }));
+  $("#live-expand").addEventListener("click", () => {
+    const wide = app.classList.toggle("work-wide");
+    $("#live-expand").setAttribute("aria-pressed", String(wide));
+  });
+  document.addEventListener("visibilitychange", paintFrame);
+  connectLive();
 
   let browserStatus = null;
 
@@ -1333,6 +1510,16 @@
       p.append(a, document.createTextNode(", or choose Fury (AD)."));
       body.append(p);
     }
+    const own = el("label", "check");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = !!status.window;
+    box.addEventListener("change", guard(async () => {
+      await api("/api/browser", { method: "PUT", json: { window: box.checked } });
+      await syncBrowser();
+    }));
+    own.append(box, document.createTextNode(" Also show Chrome in a window of its own (it restarts)"));
+    body.append(own);
     const more = el("details", "browser-more");
     more.append(el("summary", "", "Use another Chromium browser (Edge, Brave, Arc...)"));
     const save = async (path) => {
@@ -1446,6 +1633,7 @@
       return;
     }
     showTakeover(on);
+    if (on) liveScreen.focus();
     window.setTimeout(guard(syncBrowser), 150);
   }));
 
