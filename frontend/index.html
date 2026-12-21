@@ -98,10 +98,14 @@
           <button id="takeover" class="ghost" type="button" aria-pressed="false">Take over browser</button>
           <span id="takeover-note">Kuldur drives its own browser window.</span>
         </div>
-        <details id="browser-program" class="browser-program">
-          <summary>Browser program</summary>
+        <section id="browser-program" class="browser-program" aria-label="Browser">
+          <div id="browser-choices" class="browser-choices" role="radiogroup" aria-label="Browser">
+            <button type="button" role="radio" data-kind="chrome" aria-checked="false">Chrome</button>
+            <button type="button" role="radio" data-kind="safari" aria-checked="false">Safari</button>
+            <button type="button" role="radio" data-kind="fury" aria-checked="false">Fury (AD)</button>
+          </div>
           <div id="browser-program-body"></div>
-        </details>
+        </section>
         <p class="empty">Searches and opened pages are listed here step by step.</p>
         <div id="research-output"></div>
       </div>

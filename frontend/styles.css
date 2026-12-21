@@ -223,6 +223,21 @@ a.primary-button { text-decoration: none; border-radius: 8px; }
 #models-body h4 { margin: 20px 0 6px; }
 #models-body select, #models-body input[type="text"] { min-width: 0; max-width: 60%; }
 
-.browser-program { margin: 8px 0 12px; font-size: 13px; }
-.browser-program summary { cursor: pointer; color: var(--muted); }
+.browser-program { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 14px; font-size: 13px; }
+.browser-choices { display: inline-flex; align-self: flex-start; padding: 3px; gap: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.browser-choices button { padding: 6px 16px; border-radius: 7px; font-weight: 600; color: var(--muted); }
+.browser-choices button:hover:not(:disabled) { background: var(--soft); color: var(--text); }
+.browser-choices button[aria-checked="true"] { background: var(--accent); color: var(--accent-text); }
+.browser-choices button:disabled { opacity: 0.45; cursor: not-allowed; }
+.browser-program .note { margin: 0; }
+.browser-program .warn { color: var(--accent); }
+.browser-program .row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.browser-program .row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-program input[type="text"] { min-width: 0; flex: 1; }
+.browser-more summary { cursor: pointer; color: var(--muted); }
+.fury-list { display: flex; flex-direction: column; gap: 2px; }
+.fury-guide { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.fury-guide h4 { margin: 0 0 6px; font-size: 13px; }
+.fury-guide ol { margin: 0 0 8px; padding-left: 18px; color: var(--muted); }
+.fury-form { display: flex; flex-wrap: wrap; gap: 6px; }
+.fury-form input[type="text"] { flex: 1 1 180px; }

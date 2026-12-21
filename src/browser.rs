@@ -64,9 +64,15 @@ pub fn takeover_active() -> bool {
 /// Close the browser window (used on shutdown and in tests).
 pub async fn shutdown() {
     if let Some(mut session) = SESSION.lock().await.take() {
+        if let Some(id) = session.fury.take() {
+            // Fury owns the window: ask it to close the profile so its state stays right.
+            crate::fury::stop(&id).await;
+            return;
+        }
         let _ = tokio::time::timeout(Duration::from_secs(3), session.cdp.call("Browser.close", json!({}), None)).await;
+        let Some(mut child) = session.child.take() else { return };
         #[cfg(windows)]
-        if let Some(pid) = session.child.id() {
+        if let Some(pid) = child.id() {
             // Kill the whole process tree so no helper process outlives the window.
             let _ = Command::new("taskkill")
                 .args(["/PID", &pid.to_string(), "/T", "/F"])
@@ -75,7 +81,7 @@ pub async fn shutdown() {
                 .status()
                 .await;
         }
-        let _ = session.child.kill().await;
+        let _ = child.kill().await;
     }
 }
 
@@ -106,9 +112,12 @@ pub fn open_app_window(url: &str) -> bool {
         .is_ok()
 }
 
-/// Whether a Chrome or Edge installation was found.
+/// Whether Kuldur has a browser it can drive for the owner's choice.
 pub fn available() -> bool {
-    browser_executable().is_some()
+    match kind() {
+        Kind::Fury => crate::fury::agent().is_some() && choice().fury_profile.is_some(),
+        Kind::Chrome | Kind::Safari => chromium_executable().is_some(),
+    }
 }
 
 /// Whether Kuldur's browser window is open. A running browser call counts as open.
@@ -138,7 +147,11 @@ pub async fn open_window() -> Result<(), String> {
                 let _ = session.cdp.call("Page.bringToFront", json!({}), Some(&id)).await;
             }
         }
-        None => *guard = Some(launch(&profile_dir()).await?),
+        None if kind() == Kind::Safari => {
+            drop(guard);
+            return open_safari("https://duckduckgo.com");
+        }
+        None => *guard = Some(launch_chosen().await?),
     }
     Ok(())
 }
@@ -332,7 +345,10 @@ struct Tab {
 
 struct Session {
     cdp: Cdp,
-    child: Child,
+    /// The browser process Kuldur started; none for a Fury profile, which Fury owns.
+    child: Option<Child>,
+    /// The Fury profile id when this window is a Fury profile.
+    fury: Option<String>,
     tabs: Vec<Tab>,
     current: usize,
 }
@@ -341,28 +357,93 @@ fn browser_settings_file() -> PathBuf {
     PathBuf::from("data").join("browser.json")
 }
 
-/// The browser program the owner chose in Settings, if it still exists.
+/// Which browser the owner picked on the Research tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Chrome,
+    Safari,
+    Fury,
+}
+
+/// The owner's choice, as saved in data/browser.json.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Choice {
+    #[serde(default)]
+    pub kind: Option<Kind>,
+    /// A Chromium-based program to use for "Chrome" (Edge, Brave, ... or Chrome itself).
+    #[serde(default)]
+    pub path: Option<String>,
+    /// The Fury profile id to open for "Fury".
+    #[serde(default)]
+    pub fury_profile: Option<String>,
+}
+
+pub fn choice() -> Choice {
+    std::fs::read_to_string(browser_settings_file())
+        .ok()
+        .and_then(|text| serde_json::from_str::<Choice>(&text).ok())
+        .unwrap_or_default()
+}
+
+/// The browser kind in use: the saved one, else Chrome.
+pub fn kind() -> Kind {
+    choice().kind.unwrap_or(Kind::Chrome)
+}
+
+fn save_choice(choice: &Choice) -> Result<(), String> {
+    std::fs::create_dir_all("data").map_err(|e| e.to_string())?;
+    let text = serde_json::to_string(choice).map_err(|e| e.to_string())?;
+    std::fs::write(browser_settings_file(), text).map_err(|e| format!("could not save: {e}"))
+}
+
+/// The Chromium program the owner chose, if it still exists.
 fn saved_executable() -> Option<PathBuf> {
-    let text = std::fs::read_to_string(browser_settings_file()).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    let path = PathBuf::from(value.get("path")?.as_str()?);
+    let path = PathBuf::from(choice().path?);
     path.is_file().then_some(path)
 }
 
 /// Owner choice: drive this program (any Chromium-based browser). `None` goes back to detection.
 pub fn set_executable(path: Option<&str>) -> Result<(), String> {
-    let file = browser_settings_file();
-    let Some(path) = path.map(|p| p.trim().trim_matches('"')).filter(|p| !p.is_empty()) else {
-        let _ = std::fs::remove_file(file);
-        return Ok(());
-    };
-    let path = PathBuf::from(path);
-    if !path.is_file() {
-        return Err("that file does not exist".into());
+    let mut saved = choice();
+    match path.map(|p| p.trim().trim_matches('"')).filter(|p| !p.is_empty()) {
+        None => saved.path = None,
+        Some(path) => {
+            let path = PathBuf::from(path);
+            // A macOS .app bundle: use the program inside it.
+            let path = if path.extension().is_some_and(|e| e == "app") && path.is_dir() {
+                let name = path.file_stem().map(|s| s.to_os_string()).unwrap_or_default();
+                path.join("Contents").join("MacOS").join(name)
+            } else {
+                path
+            };
+            if !path.is_file() {
+                return Err("that file does not exist".into());
+            }
+            saved.path = Some(path.display().to_string());
+        }
     }
-    std::fs::create_dir_all("data").map_err(|e| e.to_string())?;
-    std::fs::write(file, json!({"path": path.display().to_string()}).to_string())
-        .map_err(|e| format!("could not save: {e}"))
+    saved.kind = Some(Kind::Chrome);
+    save_choice(&saved)
+}
+
+/// Owner choice: switch to a browser kind (and, for Fury, a profile). Closes
+/// the current window when the choice changes.
+pub async fn set_choice(kind: Kind, fury_profile: Option<String>) -> Result<(), String> {
+    let mut saved = choice();
+    if kind == Kind::Safari && !cfg!(target_os = "macos") {
+        return Err("Safari is only on a Mac".into());
+    }
+    let changed = saved.kind != Some(kind) || (kind == Kind::Fury && fury_profile.is_some() && saved.fury_profile != fury_profile);
+    saved.kind = Some(kind);
+    if fury_profile.is_some() {
+        saved.fury_profile = fury_profile;
+    }
+    save_choice(&saved)?;
+    if changed {
+        shutdown().await;
+    }
+    Ok(())
 }
 
 /// Chromium-based browsers found on this machine, with Fury's engine last.
@@ -374,8 +455,8 @@ pub fn candidates() -> Vec<(String, PathBuf)> {
         }
     };
     if cfg!(windows) {
-        add("Microsoft Edge", &[r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]);
         add("Google Chrome", &[r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"]);
+        add("Microsoft Edge", &[r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]);
         add("Brave", &[r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"]);
     } else if cfg!(target_os = "macos") {
         add("Google Chrome", &["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]);
@@ -391,18 +472,26 @@ pub fn candidates() -> Vec<(String, PathBuf)> {
         add("Brave", &["/usr/bin/brave-browser"]);
     }
     let mut list: Vec<(String, PathBuf)> = list.into_iter().map(|(l, p)| (l.to_string(), p)).collect();
-    if cfg!(windows)
-        && let Ok(appdata) = std::env::var("APPDATA")
+    // Programs in the owner's own Applications folder on a Mac.
+    if cfg!(target_os = "macos")
+        && let Ok(home) = std::env::var("HOME")
     {
-        let fury = PathBuf::from(appdata).join("Fury").join("core.bundle").join("Fury").join("chrome.exe");
-        if fury.is_file() {
-            list.push(("Fury browser engine".to_string(), fury));
+        for (label, app, exe) in [
+            ("Google Chrome", "Google Chrome.app", "Google Chrome"),
+            ("Microsoft Edge", "Microsoft Edge.app", "Microsoft Edge"),
+            ("Brave", "Brave Browser.app", "Brave Browser"),
+        ] {
+            let path = PathBuf::from(&home).join("Applications").join(app).join("Contents").join("MacOS").join(exe);
+            if path.is_file() && !list.iter().any(|(l, _)| l == label) {
+                list.push((label.to_string(), path));
+            }
         }
     }
     list
 }
 
-fn browser_executable() -> Option<PathBuf> {
+/// The Chromium program for the "Chrome" choice (and Kuldur's own app window).
+fn chromium_executable() -> Option<PathBuf> {
     if let Ok(custom) = std::env::var("KULDUR_BROWSER") {
         let path = PathBuf::from(custom);
         if path.exists() {
@@ -412,9 +501,13 @@ fn browser_executable() -> Option<PathBuf> {
     saved_executable().or_else(|| candidates().into_iter().next().map(|(_, p)| p))
 }
 
-/// The program Kuldur would use right now.
+fn browser_executable() -> Option<PathBuf> {
+    chromium_executable()
+}
+
+/// The program Kuldur would use for the Chrome choice right now.
 pub fn executable() -> Option<PathBuf> {
-    browser_executable()
+    chromium_executable()
 }
 
 fn profile_dir() -> PathBuf {
@@ -423,8 +516,46 @@ fn profile_dir() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("data").join("browser-profile"))
 }
 
+/// Open the window for the owner's choice. Safari has no window Kuldur can
+/// drive, so research falls back to a Chromium browser when one exists.
+async fn launch_chosen() -> Result<Session, String> {
+    match kind() {
+        Kind::Fury => {
+            let id = choice()
+                .fury_profile
+                .ok_or("Fury is chosen but no profile is picked. Open the Research tab, choose Fury (AD) and pick a profile.")?;
+            let endpoint = crate::fury::start(&id).await?;
+            connect(&endpoint, None, Some(id)).await
+        }
+        Kind::Safari if chromium_executable().is_none() => Err(
+            "Safari is chosen, and Kuldur cannot drive Safari (Apple does not let other programs control it this way). Install Google Chrome, or choose Fury (AD), on the Research tab."
+                .into(),
+        ),
+        _ => launch(&profile_dir()).await,
+    }
+}
+
+/// Open Safari for the owner to use by hand.
+pub fn open_safari(url: &str) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("Safari is only on a Mac".into());
+    }
+    std::process::Command::new("open")
+        .args(["-a", "Safari", url])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not open Safari: {e}"))
+}
+
 async fn launch(profile: &Path) -> Result<Session, String> {
-    let exe = browser_executable().ok_or("no Chromium-based browser found. Open the Research tab and choose one under Browser program (Chrome, Edge, Brave, Arc, or the Fury browser)")?;
+    let exe = chromium_executable().ok_or(if cfg!(target_os = "macos") {
+        "Google Chrome is not installed. Install it from google.com/chrome, or choose Fury (AD) on the Research tab."
+    } else {
+        "no Chromium-based browser found. Install Google Chrome, or choose Fury (AD) on the Research tab."
+    })?;
     std::fs::create_dir_all(profile).map_err(|e| format!("cannot create browser profile: {e}"))?;
     // Chrome and Edge quit at once when the profile folder is a relative path.
     let profile = &dunce::canonicalize(profile).map_err(|e| format!("cannot resolve browser profile: {e}"))?;
@@ -456,12 +587,16 @@ async fn launch(profile: &Path) -> Result<Session, String> {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     let endpoint = endpoint.ok_or("the browser did not open its control port in time (is another window already using Kuldur's browser profile?)")?;
-    let cdp = Cdp::connect(&endpoint).await?;
+    connect(&endpoint, Some(child), None).await
+}
+
+async fn connect(endpoint: &str, child: Option<Child>, fury: Option<String>) -> Result<Session, String> {
+    let cdp = Cdp::connect(endpoint).await?;
     // Downloads are never allowed in M3.
     let _ = cdp
         .call("Browser.setDownloadBehavior", json!({"behavior":"deny"}), None)
         .await;
-    let mut session = Session { cdp, child, tabs: Vec::new(), current: 0 };
+    let mut session = Session { cdp, child, fury, tabs: Vec::new(), current: 0 };
     session.adopt_first_tab().await?;
     Ok(session)
 }
@@ -741,7 +876,7 @@ pub async fn run(
     // 4. Execute.
     step(&mut emit, name.trim_start_matches("browser_"), &summary, "");
     if guard.is_none() {
-        match launch(&profile_dir()).await {
+        match launch_chosen().await {
             Ok(session) => *guard = Some(session),
             Err(error) => return refuse("error", error),
         }

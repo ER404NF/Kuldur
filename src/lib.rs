@@ -3,6 +3,7 @@ pub mod browser;
 pub mod config;
 pub mod events;
 pub mod factory;
+pub mod fury;
 pub mod model;
 pub mod permissions;
 pub mod sandbox;

@@ -1277,7 +1277,11 @@
       showTakeover(status.takeover);
       renderBrowserProgram(status);
       note.textContent = !status.available
-        ? "No browser program is set. Choose one under Browser program below."
+        ? status.kind === "fury"
+          ? "Pick a Fury profile below."
+          : status.kind === "safari"
+            ? "Safari is for you to browse. Press Open browser window."
+            : "Chrome was not found. See below."
         : status.takeover
           ? "You are in control. Kuldur is paused."
           : status.open
@@ -1288,32 +1292,148 @@
     }
   }
 
+  let browserStatus = null;
+
+  // Owner picks a browser; picking one opens it (Fury opens once a profile is picked).
+  async function chooseBrowser(kind, furyProfile) {
+    await api("/api/browser", { method: "PUT", json: { kind, fury_profile: furyProfile || null } });
+    await syncBrowser();
+    if (!browserStatus) return;
+    if (kind === "safari" || browserStatus.available) {
+      await api("/api/browser/open", { method: "POST" });
+      await syncBrowser();
+    }
+  }
+
   function renderBrowserProgram(status) {
+    browserStatus = status;
+    $$("#browser-choices button").forEach((b) => {
+      b.setAttribute("aria-checked", String(b.dataset.kind === status.kind));
+      if (b.dataset.kind === "safari") {
+        b.disabled = status.os !== "macos";
+        b.title = status.os === "macos" ? "" : "Safari is only on a Mac";
+      }
+    });
     const body = $("#browser-program-body");
     body.textContent = "";
-    if (!status.available) $("#browser-program").open = true;
-    body.append(el("p", "note", status.executable ? `Using: ${status.executable}` : "None found yet."));
+    if (status.kind === "chrome") renderChrome(body, status);
+    else if (status.kind === "safari") renderSafari(body, status);
+    else renderFury(body, status);
+  }
+
+  function renderChrome(body, status) {
+    if (status.executable) {
+      body.append(el("p", "note", `Kuldur uses: ${status.executable}`));
+    } else {
+      const p = el("p", "note warn", "Google Chrome is not installed on this computer. ");
+      const a = el("a", "", "Download Chrome");
+      a.href = "https://www.google.com/chrome/";
+      a.target = "_blank";
+      a.rel = "noopener";
+      p.append(a, document.createTextNode(", or choose Fury (AD)."));
+      body.append(p);
+    }
+    const more = el("details", "browser-more");
+    more.append(el("summary", "", "Use another Chromium browser (Edge, Brave, Arc...)"));
     const save = async (path) => {
       await api("/api/browser", { method: "PUT", json: { path } });
       await syncBrowser();
     };
     status.candidates.forEach((c) => {
       const row = el("div", "row");
-      row.append(el("span", "", `${c.label}`));
+      row.append(el("span", "", c.label));
       const use = button(c.path === status.executable ? "In use" : "Use this", "ghost", () => save(c.path));
       use.disabled = c.path === status.executable;
       row.append(use);
-      body.append(row);
+      more.append(row);
     });
     const custom = el("div", "row");
     const field = el("input");
     field.type = "text";
-    field.placeholder = "Full path to any Chromium-based browser";
+    field.placeholder = status.os === "macos" ? "/Applications/Google Chrome.app" : "Full path to the program";
     custom.append(field, button("Save", "primary-button", () => save(field.value)));
-    body.append(custom);
-    body.append(button("Use automatic detection", "ghost", () => save(null)));
-    body.append(el("p", "note", "Fury: choose its browser engine here if it is listed. Kuldur opens it as a plain browser with its own profile; Fury's per-profile fingerprints and proxies only apply to profiles Fury itself opens."));
+    more.append(custom, button("Use automatic detection", "ghost", () => save(null)));
+    body.append(more);
   }
+
+  function renderSafari(body, status) {
+    body.append(el("p", "note", "Safari opens for you to browse. Kuldur cannot drive Safari: Apple does not let other programs control it this way."));
+    body.append(el("p", "note", status.executable
+      ? "When Kuldur searches by itself it uses Chrome in its own window."
+      : "Kuldur cannot search by itself until Google Chrome is installed or Fury (AD) is chosen."));
+  }
+
+  let furyRender = 0;
+  async function renderFury(body, status) {
+    if (!status.fury_installed) {
+      body.append(el("p", "note warn", "Fury is not installed on this computer. Install Fury, open it once, then come back here."));
+      return;
+    }
+    const ticket = ++furyRender;
+    const list = el("div", "fury-list");
+    list.append(el("p", "note", "Reading your Fury profiles..."));
+    body.append(list, furyGuide());
+    const answer = await api("/api/browser/fury").catch((e) => ({ profiles: [], error: e.message }));
+    if (ticket !== furyRender) return; // a newer render replaced this one
+    list.textContent = "";
+    if (answer.error) list.append(el("p", "note warn", answer.error));
+    if (!answer.profiles.length) {
+      list.append(el("p", "note", "No Fury profiles yet. Create one below. No Fury account or server is needed."));
+      return;
+    }
+    list.append(el("p", "note", "Pick the profile Kuldur should use. It opens right away."));
+    answer.profiles.forEach((p) => {
+      const row = el("div", "row fury-profile");
+      const chosen = p.id === status.fury_profile;
+      row.append(el("span", "", p.name), el("span", "chip", p.proxy || "no proxy"));
+      const label = chosen ? (status.open ? "In use" : "Open") : "Use this";
+      const use = button(label, chosen ? "primary-button" : "ghost", async () => {
+        await chooseBrowser("fury", p.id);
+        toast(`Opened ${p.name} with Fury.`);
+      });
+      use.disabled = chosen && status.open;
+      row.append(use);
+      list.append(row);
+    });
+  }
+
+  function furyGuide() {
+    const box = el("div", "fury-guide");
+    box.append(el("h4", "", "Create a Fury profile"));
+    const steps = el("ol");
+    [
+      "Give it a name, for example the account it will hold.",
+      "Add a proxy if you have one. Fury sends the profile's traffic through it; without one it uses this computer's own address.",
+      "Press Create. The profile shows up in the list above and in the Fury window, and Kuldur opens it.",
+    ].forEach((t) => steps.append(el("li", "", t)));
+    const name = el("input");
+    name.type = "text";
+    name.placeholder = "Profile name";
+    const proxy = el("input");
+    proxy.type = "text";
+    proxy.placeholder = "Proxy (optional), e.g. socks5://user:pass@host:port";
+    const create = button("Create", "primary-button", async () => {
+      if (!name.value.trim()) throw new Error("Give the profile a name.");
+      create.disabled = true;
+      try {
+        const made = await api("/api/browser/fury", { method: "POST", json: { name: name.value, proxy: proxy.value || null } });
+        toast(`Created ${name.value.trim()}.`);
+        if (made.id) await chooseBrowser("fury", made.id);
+        else await syncBrowser();
+      } finally {
+        create.disabled = false;
+      }
+    });
+    const form = el("div", "fury-form");
+    form.append(name, proxy, create);
+    box.append(steps, form);
+    return box;
+  }
+
+  $$("#browser-choices button").forEach((b) =>
+    b.addEventListener("click", guard(() => chooseBrowser(b.dataset.kind))),
+  );
+
   $("#open-browser").addEventListener("click", guard(async () => {
     await api("/api/browser/open", { method: "POST" });
     await syncBrowser();

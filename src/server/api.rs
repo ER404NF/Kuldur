@@ -354,10 +354,15 @@ pub async fn memory_close(
 
 pub async fn browser_status(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Value> {
     authorize(&state, &headers)?;
+    let choice = crate::browser::choice();
     Ok(Json(json!({
+        "kind": crate::browser::kind(),
+        "os": std::env::consts::OS,
         "available": crate::browser::available(),
         "executable": crate::browser::executable().map(|p| p.display().to_string()),
         "candidates": crate::browser::candidates().into_iter().map(|(label, path)| json!({"label": label, "path": path.display().to_string()})).collect::<Vec<_>>(),
+        "fury_installed": crate::fury::agent().is_some(),
+        "fury_profile": choice.fury_profile,
         "open": crate::browser::is_open().await,
         "takeover": crate::browser::takeover_active(),
     })))
@@ -372,16 +377,56 @@ pub async fn browser_open(State(state): State<AppState>, headers: HeaderMap) -> 
 }
 
 #[derive(Deserialize)]
-pub struct BrowserPath {
+pub struct BrowserChoice {
+    /// chrome, safari or fury. Absent: only the Chromium path changes.
+    kind: Option<crate::browser::Kind>,
     path: Option<String>,
+    fury_profile: Option<String>,
 }
 
 pub async fn browser_set_path(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(request): Json<BrowserPath>,
+    Json(request): Json<BrowserChoice>,
 ) -> ApiResult<Value> {
     owner(&state, &headers)?;
-    crate::browser::set_executable(request.path.as_deref()).map_err(|e| bad(anyhow::anyhow!(e)))?;
+    match request.kind {
+        Some(kind) => crate::browser::set_choice(kind, request.fury_profile).await,
+        None => {
+            let result = crate::browser::set_executable(request.path.as_deref());
+            crate::browser::shutdown().await;
+            result
+        }
+    }
+    .map_err(|e| bad(anyhow::anyhow!(e)))?;
     Ok(Json(json!({})))
+}
+
+pub async fn fury_profiles(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Value> {
+    owner(&state, &headers)?;
+    if crate::fury::agent().is_none() {
+        return Ok(Json(json!({"installed": false, "profiles": []})));
+    }
+    match crate::fury::profiles().await {
+        Ok(profiles) => Ok(Json(json!({"installed": true, "profiles": profiles}))),
+        Err(error) => Ok(Json(json!({"installed": true, "profiles": [], "error": error}))),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct NewFuryProfile {
+    name: String,
+    proxy: Option<String>,
+}
+
+pub async fn fury_create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<NewFuryProfile>,
+) -> ApiResult<Value> {
+    owner(&state, &headers)?;
+    let id = crate::fury::create(&request.name, request.proxy.as_deref())
+        .await
+        .map_err(|e| bad(anyhow::anyhow!(e)))?;
+    Ok(Json(json!({"id": id})))
 }
