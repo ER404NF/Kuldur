@@ -28,6 +28,8 @@ pub struct Item {
     pub installed: bool,
     /// False when Kuldur cannot fetch it itself.
     pub downloadable: bool,
+    /// Kuldur works without it; the owner decides whether to download it.
+    pub optional: bool,
     pub note: &'static str,
 }
 
@@ -67,7 +69,7 @@ impl Jobs {
         if self.current().is_some_and(|j| !j.done) {
             bail!("another download is already running");
         }
-        if !matches!(id, "agent-model" | "embed-model" | "whisper-model") {
+        if !matches!(id, "agent-model" | "embed-model" | "whisper-model" | "vision-model") {
             bail!("unknown setup item");
         }
         if id != "whisper-model" && config.backend != "ollama" {
@@ -84,6 +86,7 @@ impl Jobs {
             let result = match id.as_str() {
                 "agent-model" => pull(&jobs, &config.ollama_host, &config.agent_model).await,
                 "embed-model" => pull(&jobs, &config.ollama_host, &config.embed_model).await,
+                "vision-model" => pull(&jobs, &config.ollama_host, crate::senses::VISION_MODEL).await,
                 _ => whisper_model(&jobs, &whisper_folder(&root)).await,
             };
             jobs.update(|job| {
@@ -213,6 +216,7 @@ pub async fn status(config: &Config, root: &Path) -> Status {
             size: "about 18 GB",
             installed: has_model(&have, &config.agent_model),
             downloadable: running == Some(true),
+            optional: false,
             note: "The chat and coding model.",
         });
         items.push(Item {
@@ -221,7 +225,17 @@ pub async fn status(config: &Config, root: &Path) -> Status {
             size: "about 0.3 GB",
             installed: has_model(&have, &config.embed_model),
             downloadable: running == Some(true),
+            optional: false,
             note: "Used for memory search later.",
+        });
+        items.push(Item {
+            id: "vision-model",
+            label: format!("Seeing ({})", crate::senses::VISION_MODEL),
+            size: "about 3.3 GB",
+            installed: has_model(&have, crate::senses::VISION_MODEL),
+            downloadable: running == Some(true),
+            optional: true,
+            note: "Optional. Lets Kuldur look at web pages and video frames on the Research tab. Without it Kuldur still reads pages and hears videos.",
         });
     }
     let folder = whisper_folder(root);
@@ -231,6 +245,7 @@ pub async fn status(config: &Config, root: &Path) -> Status {
         size: "about 0.15 GB",
         installed: folder.join("ggml-base.bin").is_file(),
         downloadable: true,
+        optional: false,
         note: "Dictation runs on this machine.",
     });
     let cli = if cfg!(windows) {
@@ -244,6 +259,7 @@ pub async fn status(config: &Config, root: &Path) -> Status {
         size: "about 2 MB",
         installed: folder.join(cli).is_file(),
         downloadable: false,
+        optional: false,
         note: "Ships with the installer; no download is offered here.",
     });
     Status {
@@ -345,7 +361,13 @@ pub async fn run_cli(config: Arc<Config>, root: PathBuf) -> Result<()> {
         println!("Ollama is not running. Install it from https://ollama.com/download and start it.");
     }
     for item in &state.items {
-        let mark = if item.installed { "ok     " } else { "MISSING" };
+        let mark = if item.installed {
+            "ok      "
+        } else if item.optional {
+            "optional"
+        } else {
+            "MISSING "
+        };
         println!("[{mark}] {} ({})", item.label, item.size);
         if item.installed || !item.downloadable {
             continue;

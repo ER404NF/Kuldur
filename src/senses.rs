@@ -49,7 +49,7 @@ pub async fn vision_model() -> Result<(Config, String), String> {
     match installed.into_iter().find(|name| sees(name)) {
         Some(name) => Ok((config, name)),
         None => Err(format!(
-            "Kuldur has no vision model, so it cannot see. The owner can download {VISION_MODEL} ({VISION_GIGABYTES} GB) in Settings > Models and memory."
+            "Kuldur has no vision model, so it cannot see. The owner can download {VISION_MODEL} ({VISION_GIGABYTES} GB) in Settings > Setup (optional item \"Seeing\")."
         )),
     }
 }

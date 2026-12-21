@@ -445,7 +445,7 @@
       }
       await Promise.all([refreshLibrary(), refreshUsage(), refreshMode(), checkUpdate(true), syncBrowser()]);
       api("/api/setup").then(({ status }) => {
-        const missing = status.ollama_running === false || status.items.some((i) => !i.installed && i.downloadable);
+        const missing = status.ollama_running === false || status.items.some((i) => !i.installed && i.downloadable && !i.optional);
         if (!missing) return;
         if (localStorage.getItem("kuldur-setup-seen")) toast("Some models are missing. Open Settings, then Setup.");
         else {
@@ -1119,7 +1119,9 @@
     status.items.forEach((item) => {
       const row = el("div", "row");
       const info = el("div");
-      info.append(el("strong", "", item.label), el("div", "note", `${item.size}. ${item.note}`));
+      const name = el("strong", "", item.label);
+      if (item.optional) name.append(el("span", "badge optional", "Optional"));
+      info.append(name, el("div", "note", `${item.size}. ${item.note}`));
       row.append(info);
       if (item.installed) row.append(el("span", "note", "Installed"));
       else if (running && job.id === item.id) row.append(el("span", "note", `${job.status} ${Math.round(job.percent)}%`));
