@@ -94,7 +94,7 @@ pub fn open_app_window(url: &str) -> bool {
     };
     let profile = std::env::var("KULDUR_APP_PROFILE")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("data").join("app-profile"));
+        .unwrap_or_else(|_| crate::runtime_root().join("data").join("app-profile"));
     if std::fs::create_dir_all(&profile).is_err() {
         return false;
     }
@@ -354,7 +354,7 @@ struct Session {
 }
 
 fn browser_settings_file() -> PathBuf {
-    PathBuf::from("data").join("browser.json")
+    crate::runtime_root().join("data").join("browser.json")
 }
 
 /// Which browser the owner picked on the Research tab.
@@ -392,7 +392,7 @@ pub fn kind() -> Kind {
 }
 
 fn save_choice(choice: &Choice) -> Result<(), String> {
-    std::fs::create_dir_all("data").map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(crate::runtime_root().join("data")).map_err(|e| e.to_string())?;
     let text = serde_json::to_string(choice).map_err(|e| e.to_string())?;
     std::fs::write(browser_settings_file(), text).map_err(|e| format!("could not save: {e}"))
 }
@@ -513,7 +513,7 @@ pub fn executable() -> Option<PathBuf> {
 fn profile_dir() -> PathBuf {
     std::env::var("KULDUR_BROWSER_PROFILE")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("data").join("browser-profile"))
+        .unwrap_or_else(|_| crate::runtime_root().join("data").join("browser-profile"))
 }
 
 /// Open the window for the owner's choice. Safari has no window Kuldur can
