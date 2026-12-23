@@ -202,8 +202,8 @@
     const labels = {
       run_command: "Ran a command", read_file: "Read a file", write_file: "Wrote a file",
       edit_file: "Edited a file", list_dir: "Listed a folder", delete_file: "Moved a file to the bin",
-      browser_search: "Searched the web", browser_open: "Opened a page", browser_read: "Read the page",
-      browser_click: "Clicked", browser_type: "Typed",
+      browser_search: "Searched the web", browser_open: "Read a page", browser_act: "Used a page",
+      browser_look: "Looked at the page", browser_video: "Used a video",
       read_document: "Read a document", look_at_image: "Looked at a picture", watch_media: "Watched or listened to a file",
     };
     return labels[name] || name;

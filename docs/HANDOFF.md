@@ -9,7 +9,9 @@ Current as of 2026-12-13. M1, M1.5, M2 and the M3 browser are committed
 - `src/permissions.rs`: folder/area permissions, audit log, turn state and tamper restore.
 - `src/sandbox.rs`: path and command policy plus confirmation precedence.
 - `src/tools/`: files, search, terminal, background processes, project check, schemas, audited dispatcher, settings-tool refusal.
-- `src/browser.rs`: visible Chrome/Edge window driven over DevTools for web research.
+- `src/browser.rs`: Chrome/Edge driven over DevTools: address policy, launch, permission gate. Below it: `tabs.rs` (tabs, pop-ups, frames, the check of every document address), `page.rs` (loading and reading), `act.rs` (click, type, choose, press, scroll), `search.rs` (engines, reading results side by side), `video.rs`.
+- `src/scripts/kit.js`: the page script, in an isolated world of every frame: main text, numbered elements, waiting, what changed, cookie banners, bot-check detection.
+- `src/tools/browser.rs`: the five browser tools the model sees (search, open, act, look, video).
 - `src/model.rs`: Ollama and llama.cpp (`llama-server`) streaming clients.
 - `src/agent.rs`: discussion/action routing, context trimming and guarded loop.
 - `src/server.rs`, `src/server/api.rs`: WebSocket turns and the owner-only HTTP API.
@@ -72,7 +74,7 @@ The updater repository is embedded by CI from `github.repository`. A local build
   interrupt path was verified in the browser on 2026-12-13.
 - The llama.cpp client against a real `llama-server`.
 - Dictation end to end: `whisper-cli` and its model are not installed.
-- The browser tools with the live model.
+- The browser tools with the live model. They are tested against fixture pages and a few real sites, not driven by a model.
 - The coding tools with a live model (tested through `dispatch` only), and their
   Unix process handling (written, not compiled or run on this laptop).
 
@@ -85,6 +87,8 @@ The updater repository is embedded by CI from `github.repository`. A local build
 5. Require a human after untrusted content even when auto-approve is enabled.
 6. Audit every attempted tool call without file contents.
 7. Fail closed when no confirmation channel exists.
+8. Every document the browser loads (redirects, scripts, frames, new tabs) passes `check_url` before the request leaves (`tabs::check_document`).
+9. Kuldur never answers a bot check and never types into password or payment fields; both are the owner's.
 
 There is no git remote yet, so the only copy is on this laptop.
 
