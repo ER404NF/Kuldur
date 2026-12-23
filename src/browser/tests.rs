@@ -505,7 +505,7 @@ async fn browser_keeps_hostile_pages_out() {
 
         // Bot checks belong to the owner.
         let page = lab.open("/check").await;
-        has(&page, &["shows a bot check", "Take over"]);
+        has(&page, &["shows a bot check", "Take control"]);
         let asked = lab.asked.len();
         has(&lab.act("click", number_of(&page, "Human"), "").await, &["ERROR", "does not answer bot checks"]);
         assert_eq!(lab.asked.len(), asked);
@@ -592,7 +592,7 @@ async fn browser_search_reads_pages_and_changes_engine_when_refused() {
         search::use_engines(vec![wall]);
         search::forget_blocks();
         let stuck = lab.call("browser_search", json!({"query": "wolves"})).await;
-        has(&stuck, &["ERROR", "Walled asked for a bot check", "Take over"]);
+        has(&stuck, &["ERROR", "Walled asked for a bot check", "Take control"]);
         set_takeover(true);
         set_takeover(false);
         search::use_engines(vec![good]);

@@ -12,9 +12,11 @@ const ROOM: usize = 5_550;
 /// Embedded frames read per page, and the smallest one worth it (CSS pixels).
 const MAX_FRAMES: usize = 8;
 const MIN_FRAME: f64 = 12_000.0;
+/// How long a read waits for embedded frames that are still loading.
+const FRAME_TIME: Duration = Duration::from_millis(1_500);
 /// Hosts of bot checks. Kuldur neither shows the model what is in them nor touches it.
 const CHECKS: &[&str] = &["challenges.cloudflare.com", "hcaptcha.com", "recaptcha.net", "captcha-delivery.com", "arkoselabs.com", "funcaptcha.com"];
-pub(super) const ASK_OWNER: &str = "Kuldur does not answer bot checks. Stop here and ask the user to press \"Take over\" on the Research tab, answer the check and hand back; then try again";
+pub(super) const ASK_OWNER: &str = "Kuldur does not answer bot checks. Stop here and ask the user to press \"Take control\" on the Research tab, answer the check and hand back; then try again";
 
 /// One frame of a page, with the isolated world the page script runs in.
 #[derive(Clone, Debug)]
@@ -119,8 +121,21 @@ impl Session {
         self.world(tab, id).await
     }
 
-    /// The embedded frames worth reading: visible, from allowed addresses, no bot checks.
-    async fn inner_frames(&self, tab: &str) -> Vec<Frame> {
+    /// The embedded frames worth reading, once they have loaded.
+    async fn loaded_frames(&self, tab: &str) -> Vec<Frame> {
+        let start = Instant::now();
+        loop {
+            let (frames, loading) = self.inner_frames(tab).await;
+            if !loading || start.elapsed() > FRAME_TIME {
+                return frames;
+            }
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+    }
+
+    /// Embedded frames that are visible, from allowed addresses and no bot
+    /// checks, and whether any of them is still loading.
+    async fn inner_frames(&self, tab: &str) -> (Vec<Frame>, bool) {
         fn flatten(node: &Value, session: &str, top: bool, out: &mut Vec<(String, String, String)>) {
             let get = |path: &str| node.pointer(path).and_then(Value::as_str).unwrap_or("").to_string();
             if !top {
@@ -157,8 +172,13 @@ impl Session {
             .iter()
             .zip(boxes)
             .filter(|(_, b)| b.as_ref().is_ok_and(|(_, _, w, h)| w * h >= MIN_FRAME))
-            .take(MAX_FRAMES);
-        join_all(shown.map(|((session, id, _), _)| self.world(session, id))).await.into_iter().flatten().collect()
+            .take(MAX_FRAMES)
+            .map(|(frame, _)| frame)
+            .collect::<Vec<_>>();
+        // A frame that just got a session of its own has no address yet.
+        let loading = shown.iter().any(|(session, id, url)| url.is_empty() || self.watch.frame_busy(session, id));
+        let worlds = join_all(shown.iter().map(|(session, id, _)| self.world(session, id))).await;
+        (worlds.into_iter().flatten().collect(), loading)
     }
 
     /// Where an embedded frame lies in the session that holds its element: x, y, width, height.
@@ -374,7 +394,7 @@ impl Session {
         let mut body = text(&page, "text");
         let mut items = self.take_marks(&main, &page);
         let mut more = page.get("more").and_then(Value::as_u64).unwrap_or(0);
-        for frame in self.inner_frames(&tab).await {
+        for frame in self.loaded_frames(&tab).await {
             let room = 2_600usize.saturating_sub(element_lines(&items).chars().count()).min(900);
             let request = options(self, if going_on { 0 } else { room }, true);
             let Ok(inner) = self.kit(&frame, &format!("read({request})")).await else { continue };
@@ -461,7 +481,7 @@ impl Session {
     /// The frames whose changes an action is measured by.
     pub(super) async fn all_frames(&self, tab: &str) -> Result<Vec<Frame>, String> {
         let mut frames = vec![self.main_frame(tab).await?];
-        frames.extend(self.inner_frames(tab).await);
+        frames.extend(self.inner_frames(tab).await.0);
         Ok(frames)
     }
 }

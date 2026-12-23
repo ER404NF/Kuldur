@@ -28,7 +28,7 @@ pub(super) struct Engine {
 static ENGINES: LazyLock<Mutex<Vec<Engine>>> = LazyLock::new(|| {
     Mutex::new(
         [
-            ("DuckDuckGo", "https://duckduckgo.com/html/?q="),
+            ("DuckDuckGo", "https://html.duckduckgo.com/html/?q="),
             ("Bing", "https://www.bing.com/search?q="),
             ("Mojeek", "https://www.mojeek.com/search?q="),
         ]

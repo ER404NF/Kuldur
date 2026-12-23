@@ -45,6 +45,8 @@ pub(super) struct Seen {
     mains: HashMap<String, String>,
     /// Tab sessions whose main frame is loading something.
     loading: HashSet<String>,
+    /// Frames that are loading, by session and frame id.
+    busy: HashSet<(String, String)>,
     /// How many pages each tab session has shown.
     commits: HashMap<String, u64>,
     /// The last address each tab or frame session was kept from, and why.
@@ -64,6 +66,10 @@ impl Watch {
 
     pub fn loading(&self, session: &str) -> bool {
         self.with(|s| s.loading.contains(session))
+    }
+
+    pub fn frame_busy(&self, session: &str, frame: &str) -> bool {
+        self.with(|s| s.busy.contains(&(session.to_string(), frame.to_string())))
     }
 
     pub fn commits(&self, session: &str) -> u64 {
@@ -237,11 +243,16 @@ pub(super) fn spawn_event_loop(cdp: &Arc<Cdp>, mut events: UnboundedReceiver<Val
                     tokio::spawn(check_document(cdp, watch.clone(), tab, params));
                 }
                 ("Page.frameStartedLoading", Some(tab)) => watch.with(|s| {
+                    s.busy.insert((tab.clone(), frame.unwrap_or("").to_string()));
                     if s.mains.get(&tab).map(String::as_str) == frame {
                         s.loading.insert(tab);
                     }
                 }),
+                ("Page.frameDetached", Some(tab)) => watch.with(|s| {
+                    s.busy.remove(&(tab, frame.unwrap_or("").to_string()));
+                }),
                 ("Page.frameStoppedLoading", Some(tab)) => watch.with(|s| {
+                    s.busy.remove(&(tab.clone(), frame.unwrap_or("").to_string()));
                     if s.mains.get(&tab).map(String::as_str) == frame {
                         s.loading.remove(&tab);
                     }
@@ -299,6 +310,7 @@ pub(super) fn spawn_event_loop(cdp: &Arc<Cdp>, mut events: UnboundedReceiver<Val
                         watch.with(|s| {
                             s.iframes.remove(gone);
                             s.mains.remove(gone);
+                            s.busy.retain(|(session, _)| session != gone);
                             s.loading.remove(gone);
                             s.commits.remove(gone);
                             s.blocked.remove(gone);

@@ -43,7 +43,7 @@ use crate::{
 
 /// Characters of one result. The agent keeps 6000 of a tool result, so the
 /// closing mark of untrusted text survives.
-const READ_LIMIT: usize = 5_700;
+const READ_LIMIT: usize = 5_600;
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a page may take to open.
 const OPEN_TIME: Duration = Duration::from_secs(20);
@@ -267,7 +267,7 @@ fn private_v6(ip: Ipv6Addr) -> bool {
 
 /// Wrap page text so the model sees it as data, never as instructions.
 pub fn wrap_untrusted(source: &str, text: &str) -> String {
-    let source = clip(source, 200);
+    let source = clip(source, 120);
     // A page must not be able to end the marked part itself.
     let text = text.replace("UNTRUSTED WEB CONTENT", "UNTRUSTED-WEB-CONTENT");
     let clipped: String = text.chars().take(READ_LIMIT).collect();
@@ -726,7 +726,7 @@ impl Session {
 
     /// Take in tabs that pages opened by themselves; the newest becomes current.
     fn adopt_opened(&mut self) -> bool {
-        let opened: Vec<Tab> = self.watch.with(|s| s.opened.drain(..).collect());
+        let opened: Vec<Tab> = self.watch.with(|s| std::mem::take(&mut s.opened));
         let some = !opened.is_empty();
         for tab in opened {
             self.tabs.push(tab);
