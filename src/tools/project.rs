@@ -228,7 +228,9 @@ fn python_plan(folder: &Path, build: bool) -> Plan {
         } else {
             "There are no tests (files named test_*.py), so this only checked that the code compiles."
         };
-        return made("compileall -q -x \"node_modules|venv\" .".into(), note);
+        // Python compares cached files by whole seconds, so a quick edit would
+        // pass unseen: compile everything, and let later runs compare contents.
+        return made("compileall -f -q --invalidation-mode checked-hash -x \"node_modules|venv\" .".into(), note);
     }
     static PYTEST: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?m)^\s*(?:import|from) pytest\b|^(?:async )?def test_").unwrap()
@@ -338,6 +340,8 @@ pub async fn run(
     let env: &[(&str, &str)] = match plan.kind {
         // Keeps test runners from staying open to watch for changes.
         Kind::Node => &[("CI", "true")],
+        // Leaves no cached files that a quick edit could make out of date.
+        Kind::Python => &[("PYTHONDONTWRITEBYTECODE", "1")],
         _ => &[("CARGO_TERM_COLOR", "never")],
     };
     let capture = Capture::new(60_000, 120_000);

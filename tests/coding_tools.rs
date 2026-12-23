@@ -512,6 +512,28 @@ async fn check_project_is_authorized_and_finds_the_project() {
     assert!(asked[0].0.contains("compileall") && asked[0].0.ends_with("(in one)") && asked[0].1);
 }
 
+/// An edit within the same second must not be judged by Python's cached file.
+#[tokio::test]
+async fn check_project_sees_an_edit_with_the_same_time() {
+    let f = fixture();
+    let same_time = |text: &str| {
+        f.write("app/a.py", text);
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        std::fs::File::options()
+            .write(true)
+            .open(f.workspace("app/a.py"))
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    };
+    same_time("x = 1\n");
+    let out = f.call("check_project", json!({"path":"app"})).await;
+    assert!(out.starts_with("PASS"), "{out}");
+    same_time("def broken(:\n");
+    let out = f.call("check_project", json!({"path":"app"})).await;
+    assert!(out.starts_with("FAIL") && out.contains("SyntaxError"), "{out}");
+}
+
 /// The whole loop on a small project: create it, see a test fail, read why,
 /// find the code, fix it, pass, run it.
 #[tokio::test]
