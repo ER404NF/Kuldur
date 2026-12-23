@@ -46,6 +46,13 @@ fn text(value: &Value, key: &str) -> String {
     value.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
+/// Where the time goes, for the timing test.
+fn trace(what: &str, since: Instant) {
+    if cfg!(test) {
+        println!("  {what} after {} ms", since.elapsed().as_millis());
+    }
+}
+
 fn is_check(url: &str) -> bool {
     let host = url.split("://").nth(1).unwrap_or("").split(['/', '?', ':']).next().unwrap_or("");
     CHECKS.iter().any(|c| host == *c || host.ends_with(&format!(".{c}")))
@@ -258,7 +265,9 @@ impl Session {
             }
             return Err(format!("page failed to load: {error}"));
         }
+        trace("answer", start);
         self.ready(tab, limit.saturating_sub(start.elapsed()).max(Duration::from_secs(2))).await;
+        trace("ready", start);
         self.landed(tab).await
     }
 
@@ -330,7 +339,9 @@ impl Session {
             search::is_results_page(&url) && what.find.is_empty() && !going_on
         };
         request["results"] = json!(results);
+        let started = Instant::now();
         let page = self.kit(&main, &format!("read({request})")).await?;
+        trace("read", started);
         let (url, title) = (text(&page, "url"), clip(&text(&page, "title"), 150));
         if !url.is_empty() && url != "about:blank" {
             check_url(&url).map_err(|why| format!("this page cannot be read: {why}"))?;
@@ -399,7 +410,7 @@ impl Session {
         if !items.is_empty() {
             lines = format!("\nElements (use them by number with browser_act):\n{}", element_lines(&items));
             if more > 0 {
-                lines.push_str(&format!("({more} more: browser_open find=word)\n"));
+                lines.push_str("(more: browser_open find=word)\n");
             }
         }
         let total = body.chars().count();

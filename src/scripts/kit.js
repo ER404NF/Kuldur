@@ -30,6 +30,7 @@
   }
   const parentOf = (el) => el.assignedSlot || el.parentElement || (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null);
   function closest(el, selector) {
+    if (el.getRootNode() === document) return el.closest(selector);
     for (let e = el; e; e = parentOf(e)) if (e.matches(selector)) return e;
     return null;
   }
@@ -164,62 +165,66 @@
     return n;
   }
 
-  /** The elements worth showing, best first: pop-ups, then main content, then menus. */
-  function collect({ find = '', screen = false, only = null }) {
-    const words = clean(find).toLowerCase();
-    const items = [];
-    const seen = new Set();
-    let order = 0;
+  const isShown = (el, kind) => visible(el) || (/^(checkbox|radio)$/.test(kind) && !!labelBox(el));
+
+  /** Every element that can be used, without its label: pages can have thousands. */
+  function* usable() {
     let boxes = 0;
     for (const el of deep(document)) {
-      order++;
       let hit = el.matches(PICK);
       if (!hit && boxes < 4000 && /^(DIV|SPAN|LI|TD|IMG|LABEL)$/.test(el.tagName)) {
         boxes++;
         hit = looksClickable(el);
       }
-      if (!hit) continue;
-      if (only && !only(el)) continue;
-      const kind = kindOf(el);
-      if (!kind) continue;
-      const shown = visible(el) || (/^(checkbox|radio)$/.test(kind) && labelBox(el));
-      if (!shown) continue;
+      const kind = hit && kindOf(el);
+      if (kind) yield { el, kind };
+    }
+  }
+
+  /** What an element looks like, to see later whether it changed. */
+  const signature = (el, kind) =>
+    kind === 'link' ? `${el.href} ${el.textContent.length}` : `${kind}|${labelOf(el)}|${stateOf(el, kind)}`;
+
+  /** The elements worth showing, best first: pop-ups, then main content, then menus. */
+  function list({ find = '', screen = false, only = null, budget = 1500 }) {
+    const words = clean(find).toLowerCase();
+    const overlays = [...deep(document)].some((el) => el.matches(OVERLAY));
+    const here = location.href.split('#')[0];
+    const found = [];
+    for (const { el, kind } of usable()) {
+      if (only && !only(el, kind)) continue;
+      let rank = kind === 'link' ? 2 : kind === 'field' || kind === 'drop-down' ? 0 : 1;
+      if (overlays && closest(el, OVERLAY)) rank -= 100;
+      else if (closest(el, 'nav,footer,aside,[role=navigation],[role=contentinfo],[role=complementary]')) rank += 20;
+      else if (kind !== 'field' && closest(el, 'header,[role=banner]')) rank += 10;
+      if (kind === 'link' && el.href.split('#')[0] === here) rank += 5;
+      if (screen) {
+        const box = el.getBoundingClientRect();
+        if (box.bottom <= 0 || box.top >= innerHeight) rank += 50;
+      }
+      found.push({ el, kind, rank });
+    }
+    found.sort((a, b) => a.rank - b.rank);
+    const items = [];
+    const seen = new Set();
+    for (const { el, kind } of found) {
+      if (words && !clean(el.textContent + ' ' + labelOf(el)).toLowerCase().includes(words)) continue;
+      if (!isShown(el, kind)) continue;
       const label = labelOf(el);
       if (!label && kind !== 'field' && kind !== 'drop-down') continue;
-      if (words && !label.toLowerCase().includes(words)) continue;
       if (kind === 'link') {
         const key = label + ' ' + el.href;
         if (seen.has(key)) continue;
         seen.add(key);
       }
-      const box = el.getBoundingClientRect();
-      const inView = box.bottom > 0 && box.top < innerHeight;
-      let rank = kind === 'link' ? 2 : kind === 'field' || kind === 'drop-down' ? 0 : 1;
-      if (closest(el, OVERLAY)) rank -= 100;
-      else if (closest(el, 'nav,footer,aside,[role=navigation],[role=contentinfo],[role=complementary]')) rank += 20;
-      else if (closest(el, 'header,[role=banner]') && kind !== 'field') rank += 10;
-      if (kind === 'link' && el.href.split('#')[0] === location.href.split('#')[0]) rank += 5;
-      if (screen && !inView) rank += 50;
-      items.push({ el, kind, label, rank, order });
-    }
-    items.sort((a, b) => a.rank - b.rank || a.order - b.order);
-    return items;
-  }
-
-  function list(options) {
-    const out = [];
-    let budget = options.budget || 1500;
-    const items = collect(options);
-    for (const { el, kind, label } of items) {
       const state = stateOf(el, kind);
       const cost = 12 + kind.length + label.length + state.length;
-      if (cost > budget) break;
+      if (cost > budget) return { items, more: 1 };
       budget -= cost;
-      let away = '';
-      if (kind === 'link' && el.host !== location.host) away = el.host;
-      out.push({ n: numberOf(el), kind, label, state, away });
+      const away = kind === 'link' && el.host !== location.host ? el.host : '';
+      items.push({ n: numberOf(el), kind, label, state, away });
     }
-    return { items: out, more: items.length - out.length };
+    return { items, more: 0 };
   }
 
   // --------------------------------------------------------------- page text
@@ -255,6 +260,7 @@
       if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true }) && getComputedStyle(el).display !== 'contents') return;
       if (tidy && el !== root) {
         if (el.matches(CHROME)) return;
+        if (tag === 'SUP' && /^\[.{1,4}\]$/.test(clean(el.textContent))) return;
         if (tag === 'HEADER' && !closest(el, 'article,main,[role=main]')) return;
         const name = (typeof el.className === 'string' ? el.className : '') + ' ' + el.id;
         if (name.length > 1 && CLUTTER.test(name) && el.textContent.length < whole * 0.4) return;
@@ -480,7 +486,7 @@
   const linesNow = () => (document.body ? textOf(document.body, { tidy: false }).text.split('\n').map(clean).filter(Boolean) : []);
   const elementsNow = () => {
     const map = new Map();
-    for (const { el, kind, label } of collect({})) map.set(el, `${kind}|${label}|${stateOf(el, kind)}`);
+    for (const { el, kind } of usable()) if (isShown(el, kind)) map.set(el, signature(el, kind));
     return map;
   };
 
@@ -504,10 +510,7 @@
     const added = extra(now, before.lines);
     const gone = extra(before.lines, now);
     const old = before.elements;
-    const { items, more } = list({ budget, only: (el) => {
-      const kind = kindOf(el);
-      return old.get(el) !== `${kind}|${labelOf(el)}|${stateOf(el, kind)}`;
-    } });
+    const { items, more } = list({ budget, only: (el, kind) => old.get(el) !== signature(el, kind) });
     return {
       url: location.href,
       moved: location.href !== before.url,
@@ -643,7 +646,7 @@
     if (overlay) out.popup = cut(textOf(overlay, { tidy: false }).text, 700);
     if (options.budget) {
       // A long article needs its text; an app or a form needs its controls.
-      const budget = Math.max(options.budget, Math.min(2600, 4600 - text.length));
+      const budget = text.length > 6000 && !options.find ? 900 : Math.max(options.budget, Math.min(2600, 4600 - text.length));
       Object.assign(out, list({ find: options.find, screen: options.screen, budget }));
     }
     out.video = !!document.querySelector('video');
