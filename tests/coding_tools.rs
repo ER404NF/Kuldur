@@ -117,6 +117,7 @@ fn every_tool_has_one_schema() {
         .map(|s| s["function"]["name"].as_str().unwrap().to_string())
         .collect();
     let mut known: Vec<String> = known_tools().iter().map(|n| n.to_string()).collect();
+    println!("tool schemas: {} characters", json!(tool_schemas()).to_string().len());
     names.sort();
     known.sort();
     assert_eq!(names, known);
@@ -575,8 +576,11 @@ async fn builds_tests_and_serves_a_node_project() {
         .and_then(|t| t.lines().next())
         .and_then(|t| t.trim().parse().ok())
         .expect(&text);
-    let out = f.call("run_command", json!({"command":format!(
-        "node -e \"fetch('http://127.0.0.1:{port}/').then(r => r.text()).then(t => console.log(t))\"")})).await;
+    // A local address needs a yes: Kuldur's own API listens on this machine too.
+    let mut yes = |_: &str, _: &str, _: bool| true;
+    let fetch = json!({"command":format!(
+        "node -e \"fetch('http://127.0.0.1:{port}/').then(r => r.text()).then(t => console.log(t))\"")});
+    let out = f.call_in("run_command", fetch, Some(&mut yes), &mut TurnState::default()).await;
     assert_eq!(out.trim(), "Hello web");
     assert!(f.call("stop_process", json!({"id":id})).await.starts_with("stopped"));
 }

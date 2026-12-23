@@ -520,20 +520,14 @@ impl Sandbox {
     }
 
     fn outside_reference(&self, command: &str) -> Option<String> {
-        // A URL is not a file path ("http://x" used to read as drive P:). The
-        // project's own dev server is fine; any other address needs a yes.
+        // A URL is not a file path ("http://x" used to read as drive P:), but it
+        // still needs a yes. That includes localhost: Kuldur's own settings API
+        // listens there.
         let url = Regex::new(r#"(?i)[a-z][a-z0-9+.-]+://[^\s"'|;&<>]*"#).unwrap();
-        let local =
-            Regex::new(r"(?i)^(?:https?|wss?)://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#),]|$)")
-                .unwrap();
-        for found in url.find_iter(command) {
-            if !local.is_match(found.as_str()) {
-                let shown: String = found.as_str().chars().take(80).collect();
-                return Some(format!("uses an internet address: {shown}"));
-            }
+        if let Some(found) = url.find(command) {
+            let shown: String = found.as_str().chars().take(80).collect();
+            return Some(format!("uses a network address: {shown}"));
         }
-        let without_urls = url.replace_all(command, "URL");
-        let command = without_urls.as_ref();
         if cfg!(windows) {
             let abs = Regex::new(r#"(?i)[a-z]:[\\/][^\s\"'|;&<>]*|\\\\[^\s\"'|;&<>]+"#).unwrap();
             let spaced = Regex::new(r#"(?i)"([a-z]:[\\/][^":|;&<>]*)"|'([a-z]:[\\/][^':|;&<>]*)'"#).unwrap();
@@ -986,7 +980,6 @@ mod tests {
             "python format.py",
             "python net.py",
             "dotnet build App.net.csproj",
-            "python -c \"import urllib.request as u; u.urlopen('http://localhost:3000/').read()\"",
         ];
         if cfg!(windows) {
             commands.extend([
@@ -1050,7 +1043,7 @@ mod tests {
             "cmd /c dir",
             "cmd/c dir",
             "git clone https://github.com/a/b",
-            "python -c \"import urllib.request as u; u.urlopen('http://localhost:3000@evil.test/')\"",
+            "python -c \"import urllib.request as u; u.urlopen('http://localhost:8765/api/permissions')\"",
             "git push",
             "git -c a=b push origin",
             "xargs kill",
