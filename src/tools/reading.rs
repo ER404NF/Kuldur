@@ -168,4 +168,23 @@ mod tests {
         let out = dispatch("watch_media", &json!({"path":"a.csv"}), &sandbox, None, None, 5, &mut state).await;
         assert!(out.contains("use read_document"), "{out}");
     }
+
+    /// Read real files by hand: put them in a folder and run
+    /// `KULDUR_SAMPLES=<folder> cargo test real_samples -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "needs a folder of files in KULDUR_SAMPLES"]
+    async fn real_samples() {
+        let folder = std::path::PathBuf::from(std::env::var("KULDUR_SAMPLES").unwrap());
+        let sandbox = Sandbox::new(folder.clone(), vec![folder.clone()], vec![], true, None, None).unwrap();
+        for file in std::fs::read_dir(&folder).unwrap() {
+            let path = file.unwrap().path();
+            let tool = match documents::detect(&path).unwrap() {
+                documents::Kind::Media => "watch_media",
+                documents::Kind::Image => "look_at_image",
+                _ => "read_document",
+            };
+            let out = dispatch(tool, &json!({"path": path.to_string_lossy()}), &sandbox, None, None, 5, &mut TurnState::default()).await;
+            println!("=== {tool} {}\n{out}\n", path.display());
+        }
+    }
 }
