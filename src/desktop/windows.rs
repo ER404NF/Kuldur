@@ -576,6 +576,26 @@ impl Worker {
     }
 }
 
+impl Worker {
+    fn passwords(&self, window: isize) -> Result<Vec<Rect>, String> {
+        unsafe {
+            if IsHungAppWindow(hwnd(window)).as_bool() {
+                return Err("that program is not responding".into());
+            }
+            let condition = self.automation.CreatePropertyCondition(UIA_IsPasswordPropertyId, &true.into()).map_err(text_error)?;
+            let mut places = Vec::new();
+            for root in top_windows().into_iter().filter(|w| part_of(hwnd(window), *w)) {
+                let element = self.automation.ElementFromHandle(root).map_err(text_error)?;
+                let fields = element.FindAllBuildCache(TreeScope_Subtree, &condition, &self.cache).map_err(text_error)?;
+                for at in 0..fields.Length().map_err(text_error)? {
+                    places.push(rect_of(fields.GetElement(at).and_then(|f| f.CachedBoundingRectangle()).map_err(text_error)?));
+                }
+            }
+            Ok(places)
+        }
+    }
+}
+
 // ---------------------------------------------------------------- capturing
 
 struct Canvas {
@@ -1174,6 +1194,10 @@ impl Screen for Native {
             Area::Window(id) => picture_window(hwnd(id)),
             Area::Monitor(number) => picture_monitor(number),
         })
+    }
+
+    fn passwords(&self, window: isize) -> Result<Vec<Rect>, String> {
+        on_worker(move |worker| worker.passwords(window))
     }
 
     fn find_app(&self, name: &str) -> Result<App, String> {

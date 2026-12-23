@@ -308,6 +308,14 @@ pub trait Screen: Send + Sync {
     fn windows(&self) -> Result<Vec<Window>, String>;
     fn read(&self, window: isize) -> Result<Page, String>;
     fn capture(&self, area: Area) -> Result<Frame, String>;
+    /// Where a window has password fields. Fails when that cannot be known.
+    fn passwords(&self, window: isize) -> Result<Vec<Rect>, String> {
+        let page = self.read(window)?;
+        if page.cut {
+            return Err("that window has more than could be checked".into());
+        }
+        Ok(page.controls.into_iter().filter(|c| c.password).map(|c| c.rect).collect())
+    }
     fn find_app(&self, name: &str) -> Result<App, String>;
     fn open(&self, app: &App, guard: &Guard) -> Result<(), String>;
     /// Must check, right before every input, the guard, that the window in front

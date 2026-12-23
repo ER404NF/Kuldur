@@ -1,5 +1,6 @@
-//! Local dictation with whisper.cpp. Audio is written to a temporary file,
-//! transcribed on this machine, and deleted.
+//! Local speech to text with whisper.cpp. A recording is written to a temporary
+//! file, transcribed on this machine, and deleted. Live listening uses [`Warm`],
+//! which hands the sound over directly and keeps nothing on disk.
 
 use std::{
     path::{Path, PathBuf},
@@ -7,8 +8,10 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
+#[derive(Clone)]
 pub struct Whisper {
     cli: PathBuf,
     model: PathBuf,
@@ -74,6 +77,66 @@ impl Whisper {
             );
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+}
+
+/// Keeps one whisper process ready with its model loaded, waiting for sound on
+/// its standard input. whisper-cli handles one recording per process, so the
+/// next one is started as soon as one is used, and nobody waits for the model.
+pub struct Warm {
+    whisper: Whisper,
+    language: String,
+    ready: Option<tokio::process::Child>,
+}
+
+impl Warm {
+    pub fn new(whisper: Whisper, language: &str) -> Self {
+        let mut warm = Self { whisper, language: language.into(), ready: None };
+        warm.ready = warm.start().ok();
+        warm
+    }
+
+    fn start(&self) -> Result<tokio::process::Child> {
+        let mut command = tokio::process::Command::new(&self.whisper.cli);
+        command
+            .arg("-m")
+            .arg(&self.whisper.model)
+            // A window of about 10 seconds instead of 30, and no second guesses:
+            // several times less work, for pieces that are never longer.
+            .args(["-f", "-", "-nt", "-np", "-sns", "-nf", "-ac", "512", "-bs", "1", "-bo", "1", "-t", "4", "-l"])
+            .arg(&self.language)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000 | 0x4000); // no console window, below normal priority
+        command.spawn().context("could not start whisper")
+    }
+
+    /// Text of a short piece of 16 kHz mono sound (at most 10 seconds).
+    pub async fn transcribe(&mut self, samples: &[i16]) -> Result<String> {
+        let mut bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        // Whisper ignores anything shorter than a second.
+        bytes.resize(bytes.len().max(35_200), 0);
+        let mut child = match self.ready.take() {
+            Some(child) => child,
+            None => self.start()?,
+        };
+        let work = async {
+            let mut input = child.stdin.take().context("whisper does not listen")?;
+            input.write_all(&crate::media::wav(&bytes)).await.context("whisper stopped")?;
+            input.shutdown().await.context("whisper stopped")?;
+            drop(input);
+            child.wait_with_output().await.context("whisper stopped")
+        };
+        let output = tokio::time::timeout(Duration::from_secs(30), work).await;
+        self.ready = self.start().ok();
+        let output = output.context("transcription timed out")??;
+        if !output.status.success() {
+            bail!("whisper could not read the sound (exit {})", output.status.code().unwrap_or(-1));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).split_whitespace().collect::<Vec<_>>().join(" "))
     }
 }
 

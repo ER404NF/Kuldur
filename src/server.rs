@@ -35,7 +35,7 @@ use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
 use crate::{
-    agent::run_agent,
+    agent::run_agent_with,
     config::Config,
     events::Event,
     factory::build_sandbox_at,
@@ -48,6 +48,7 @@ use crate::{
 
 mod api;
 mod upload;
+mod watch;
 pub use upload::FOLDER as ATTACHMENTS;
 
 #[derive(RustEmbed)]
@@ -139,6 +140,8 @@ pub struct AppState {
     /// One model turn at a time across every window.
     busy: Arc<tokio::sync::Semaphore>,
     setup_jobs: Arc<crate::setup::Jobs>,
+    /// Live seeing and listening; off until the owner starts it.
+    watch: Arc<crate::watch::Hub>,
 }
 
 impl AppState {
@@ -161,6 +164,7 @@ impl AppState {
             store: Arc::new(Store::new(root.join("data"))),
             busy: Arc::new(tokio::sync::Semaphore::new(1)),
             setup_jobs: Arc::default(),
+            watch: Arc::default(),
             allowed_origins: Arc::new(origins),
             root: Arc::new(root),
             auth,
@@ -289,6 +293,9 @@ enum ClientMessage {
         /// "auto" (or absent), "fast", "balanced" or "deep" for this message.
         #[serde(default)]
         model: Option<String>,
+        /// Send along what Live has seen and heard.
+        #[serde(default)]
+        live: bool,
     },
     Cancel,
     /// Owner takes over (true) or returns (false) control of Kuldur's browser window.
@@ -424,6 +431,8 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
         )
         .route("/ws", get(websocket_upgrade))
         .route("/ws/browser", get(browser_view_upgrade))
+        .route("/ws/live", get(watch::upgrade))
+        .route("/api/live/windows", get(watch::windows))
         .fallback(embedded_frontend)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
@@ -726,6 +735,7 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                 role,
                 chat_id,
                 model,
+                live,
             } => {
                 if active.is_some() {
                     let _ = event_tx.send(Event::Error {
@@ -793,6 +803,8 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                     });
                     role = format!("model:{name}");
                 }
+                // Only for the model: the saved chat keeps the owner's words alone.
+                let notes = if live { state.watch.notes(&text) } else { None };
                 let cancel = Arc::new(AtomicBool::new(false));
                 cancellation = Some(cancel.clone());
                 let mut config = (*state.config).clone();
@@ -830,8 +842,9 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                         let mut confirm = |action: &str, reason: &str, human_required: bool| {
                             confirmations.request(action, reason, human_required)
                         };
-                        let _ = run_agent(
+                        let _ = run_agent_with(
                             &text,
+                            notes.as_deref(),
                             &mut emit,
                             &config,
                             &sandbox,
@@ -931,7 +944,8 @@ pub async fn serve(config: Config, bind: &str, allow_lan: bool) -> Result<()> {
     let frontend = root.join("frontend");
     warm_up(&state);
     println!("Kuldur web UI: http://{actual}");
-    axum::serve(listener, router(state, frontend))
+    // Live needs to know whether a browser is on this computer.
+    axum::serve(listener, router(state, frontend).into_make_service_with_connect_info::<SocketAddr>())
         .await
         .context("web server failed")
 }
@@ -1025,6 +1039,7 @@ mod tests {
             store: Arc::new(Store::new(root.join("data"))),
             busy: Arc::new(tokio::sync::Semaphore::new(1)),
             setup_jobs: Arc::default(),
+            watch: Arc::default(),
             config: Arc::new(config),
             sandbox: Arc::new(tokio::sync::RwLock::new(Arc::new(sandbox))),
             permissions_gate: Arc::new(tokio::sync::RwLock::new(())),
@@ -1037,7 +1052,7 @@ mod tests {
         };
         let app = router(state, PathBuf::from(crate::ROOT).join("frontend"));
         let task = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
+            let _ = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await;
         });
         (address, task)
     }
