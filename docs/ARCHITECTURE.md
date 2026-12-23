@@ -108,6 +108,15 @@ clearly hard coding or by the owner's choice. All requests to a model use the sa
 - Terminal filtering is a guard rail. Strong isolation requires a restricted OS user
   or VM.
 
+## The browser
+
+- `browser_search` opens one engine (DuckDuckGo, then Bing, then Mojeek), and reads the top results in
+  hidden tabs at the same time. An engine that shows a bot check is skipped for ten minutes and named in the result.
+- A page is ready when its text has stopped changing, not when every picture and advert has loaded.
+- Elements are numbered on read. A number keeps its meaning until the tab shows another page.
+- An action is described to the owner, checked again right before it happens, and answered with what changed.
+- Closed shadow roots cannot be read. Frames smaller than about 110 x 110 pixels are left out.
+
 ## Current limitations
 
 - The terminal and path design has Windows tests; macOS behavior is not physically
@@ -117,4 +126,4 @@ clearly hard coding or by the owner's choice. All requests to a model use the sa
 - Browser cancellation is cooperative and takes effect at the next model stream or
   confirmation boundary.
 - LAN mode is authenticated but remains plain HTTP; use it only on a trusted network.
-- Web, memory and skills tools are not registered until their milestones are built.
+- Memory and skills tools are not registered until their milestones are built.
