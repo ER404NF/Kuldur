@@ -1351,6 +1351,7 @@ mod tests {
     fn default_context_leaves_room_to_work() {
         let (system, tools) = prompt_prefix(&cfg(PathBuf::from(".")));
         let fixed = message_tokens(&system) + schema_tokens(&tools);
+        println!("system {}, tools {}", message_tokens(&system), schema_tokens(&tools));
         let left = 8192usize.saturating_sub(fixed + OUTPUT_RESERVE);
         assert!(left >= 2000, "system prompt and tools take {fixed} tokens, {left} left for the chat");
     }

@@ -918,4 +918,70 @@ mod tests {
             .unwrap();
         assert!(reply.finish(&[]).calls[0].arguments.is_string());
     }
+
+    #[tokio::test]
+    async fn ollama_client_streams_warms_and_cancels_over_http() {
+        use axum::{Json, Router, extract::State, routing::post};
+        use std::sync::{Arc, Mutex};
+        type Seen = Arc<Mutex<Vec<Value>>>;
+        let seen = Seen::default();
+        let app = Router::new()
+            .route(
+                "/api/chat",
+                post(|State(seen): State<Seen>, Json(body): Json<Value>| async move {
+                    let slow = body["messages"][0]["content"] == "slow";
+                    seen.lock().unwrap().push(body);
+                    if slow {
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                    }
+                    // The last line has no newline and still counts.
+                    concat!(
+                        r#"{"message":{"content":"Let me look."},"done":false}"#, "\n",
+                        r#"{"message":{"content":"","tool_calls":[{"function":{"name":"read_file","arguments":{"path":"a","start_line":"3"}}}]},"done":false}"#, "\n",
+                        r#"{"message":{"content":""},"done":true,"done_reason":"stop","eval_count":10,"eval_duration":1000000000}"#
+                    )
+                }),
+            )
+            .with_state(seen.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = ollama();
+        client.host = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+
+        let tools = crate::tools::tool_schemas();
+        let messages = [json!({"role":"user","content":"hi"})];
+        client.warm(&messages, &tools, "model:m").await.unwrap();
+        let mut shown = String::new();
+        let mut on_token = |t: String| shown.push_str(&t);
+        let reply = client
+            .chat(&messages, &tools, "model:m", &mut on_token, None)
+            .await
+            .unwrap();
+        assert_eq!(shown, "Let me look.");
+        assert_eq!(reply.calls[0].arguments, json!({"path":"a","start_line":3}));
+        let stats = reply.stats.unwrap();
+        assert_eq!((stats.model.as_str(), stats.tokens_per_second), ("m", Some(10.0)));
+        assert!(stats.first_token_ms.is_some());
+        {
+            let seen = seen.lock().unwrap();
+            for key in ["model", "messages", "tools", "think", "keep_alive"] {
+                assert_eq!(seen[0][key], seen[1][key], "{key}");
+            }
+            assert_eq!(seen[0]["options"]["num_ctx"], seen[1]["options"]["num_ctx"]);
+            assert_eq!(seen[0]["options"]["num_predict"], 1);
+        }
+
+        let cancel = AtomicBool::new(false);
+        let slow = [json!({"role":"user","content":"slow"})];
+        let mut ignore = |_| {};
+        let (result, ()) = tokio::join!(
+            client.chat(&slow, &tools, "model:m", &mut ignore, Some(&cancel)),
+            async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                cancel.store(true, Ordering::Relaxed);
+            }
+        );
+        assert!(matches!(result, Err(ModelError::Cancelled)));
+        server.abort();
+    }
 }
