@@ -99,7 +99,7 @@ impl Window {
     pub fn label(&self) -> String {
         match (self.name.trim(), self.file()) {
             ("", file) => file.to_string(),
-            (name, file) if stem(file).eq_ignore_ascii_case(name) => file.to_string(),
+            (name, file) if stem(file).eq_ignore_ascii_case(name) => name.to_string(),
             (name, file) => format!("{name} ({file})"),
         }
     }
@@ -548,6 +548,8 @@ pub struct Job {
     pub seen: BTreeSet<String>,
     /// Text from the web or a file was read during this job.
     pub outside: bool,
+    /// The desktop itself has tainted this job.
+    pub tainted: bool,
     pub owner: Option<Arc<Owner>>,
     windows: Vec<isize>,
     controls: Vec<(isize, Control)>,

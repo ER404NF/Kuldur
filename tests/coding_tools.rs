@@ -117,6 +117,8 @@ fn every_tool_has_one_schema() {
         .map(|s| s["function"]["name"].as_str().unwrap().to_string())
         .collect();
     let mut known: Vec<String> = known_tools().iter().map(|n| n.to_string()).collect();
+    // Offered only when the owner has turned desktop control on.
+    names.extend(kuldur::tools::desktop::TOOLS.iter().map(|n| n.to_string()));
     println!("tool schemas: {} characters", json!(tool_schemas()).to_string().len());
     names.sort();
     known.sort();
@@ -229,8 +231,7 @@ async fn moves_follow_folder_levels_decline_and_taint() {
 
     let mut tainted = TurnState {
         tainted: true,
-        declined: false,
-    };
+        declined: false, ..Default::default() };
     let mut human = Vec::new();
     for (tool, args) in [
         ("create_folder", json!({"path":"t"})),
@@ -427,8 +428,7 @@ async fn background_processes_pass_the_same_gate_as_commands() {
     };
     let mut tainted = TurnState {
         tainted: true,
-        declined: false,
-    };
+        declined: false, ..Default::default() };
     f.sandbox.permissions.auto_approve = true;
     let out = f
         .call_in("start_process", start("python server.py"), Some(&mut ask), &mut tainted)
@@ -499,8 +499,7 @@ async fn check_project_is_authorized_and_finds_the_project() {
 
     let mut tainted = TurnState {
         tainted: true,
-        declined: false,
-    };
+        declined: false, ..Default::default() };
     let mut asked = Vec::new();
     let mut ask = |what: &str, _: &str, human: bool| {
         asked.push((what.to_string(), human));

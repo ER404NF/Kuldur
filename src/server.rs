@@ -674,7 +674,8 @@ fn warm_up(state: &AppState) {
     }
     let state = state.clone();
     tokio::spawn(async move {
-        crate::models::warm(&state.config, &state.root, state.client.as_ref()).await;
+        let desktop = state.sandbox.read().await.permissions.desktop != Level::Off;
+        crate::models::warm(&state.config, &state.root, state.client.as_ref(), desktop).await;
     });
 }
 
@@ -1346,6 +1347,7 @@ mod tests {
                 git: PermissionLevel::Allow,
                 web: PermissionLevel::Off,
                 downloads: PermissionLevel::Ask,
+                desktop: PermissionLevel::Off,
             },
             folders: vec![FolderPermissions {
                 path: workspace.display().to_string(),

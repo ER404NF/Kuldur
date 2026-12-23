@@ -204,6 +204,7 @@
       edit_file: "Edited a file", list_dir: "Listed a folder", delete_file: "Moved a file to the bin",
       browser_search: "Searched the web", browser_open: "Opened a page", browser_read: "Read the page",
       browser_click: "Clicked", browser_type: "Typed",
+      desktop_look: "Looked at your desktop", desktop_act: "Used your desktop",
       read_document: "Read a document", look_at_image: "Looked at a picture", watch_media: "Watched or listened to a file",
     };
     return labels[name] || name;
@@ -327,10 +328,25 @@
       state.approvals.forEach((card) => card.querySelector(".actions")?.replaceWith(el("p", "", "Declined.")));
       state.approvals.clear();
     }
+    if (!running) $("#desktop-bar").hidden = true;
     $("#run-state").hidden = !running;
     $("#run-label").textContent = "Working…";
     updateSend();
     renderLibrary();
+  }
+
+  // Stays up until the job ends, also between two actions.
+  function showDesktop({ state: what, program }) {
+    if (!state.running || state.cancelling) return;
+    const bar = $("#desktop-bar");
+    const labels = {
+      looking: `Kuldur is using your desktop: looking at ${program}`,
+      using: `Kuldur is using your desktop: working in ${program}`,
+      paused: `Paused while you use the computer. Kuldur goes on in ${program} after 3 quiet seconds.`,
+    };
+    bar.dataset.state = what;
+    $("#desktop-label").textContent = labels[what] || "Kuldur is using your desktop";
+    bar.hidden = false;
   }
 
   function send(payload) {
@@ -371,6 +387,9 @@
         }
         break;
       }
+      case "desktop":
+        showDesktop(event);
+        break;
       case "confirm_request":
         showApproval(event);
         break;
@@ -827,7 +846,10 @@
     send({ type: "cancel" });
     [...state.approvals.keys()].forEach((id) => answer(id, false));
     $("#run-label").textContent = "Interrupting…";
+    $("#desktop-label").textContent = "Stopping…";
   }
+
+  $("#desktop-stop").addEventListener("click", interrupt);
 
   // ------------------------------------------------------------ usage
 
@@ -928,8 +950,12 @@
     state.permissions = document;
     $("#auto-approve").checked = document.auto_approve;
     showMode(document.auto_approve);
-    const labels = { terminal: "Terminal", git: "Git", web: "Web", downloads: "Downloads" };
+    const labels = { terminal: "Terminal", git: "Git", web: "Web", downloads: "Downloads", desktop: "Desktop" };
     $("#area-permissions").replaceChildren(...Object.entries(labels).map(([field, label]) => levelSelect(label, document.areas[field], field)));
+    if (state.info?.desktop === false) {
+      $('#area-permissions [data-field="desktop"]').disabled = true;
+      $("#desktop-note").textContent = "Desktop control is not available on this system yet, only on Windows.";
+    }
     $("#folder-permissions").textContent = "";
     document.folders.forEach(addFolder);
     $("#save-permissions").disabled = false;

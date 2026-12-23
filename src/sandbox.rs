@@ -1142,8 +1142,7 @@ mod tests {
         sb.permissions.auto_approve = true;
         let state = TurnState {
             tainted: true,
-            declined: false,
-        };
+            declined: false, ..Default::default() };
         let path = sb.resolve_path("x").unwrap();
         let verdict = sb.file_verdict(&path, FileOp::Write, Some(&state));
         assert_eq!(verdict.action, Action::Confirm);

@@ -368,8 +368,7 @@ fn taint_auto_approve_and_decline_precedence() {
 
     let tainted = TurnState {
         tainted: true,
-        declined: false,
-    };
+        declined: false, ..Default::default() };
     assert_eq!(
         f.sandbox.check_command("dir", Some(&tainted)).action,
         Action::Allow
@@ -391,8 +390,7 @@ fn taint_auto_approve_and_decline_precedence() {
     f.sandbox.permissions.auto_approve = true;
     let mut declined = TurnState {
         declined: true,
-        tainted: false,
-    };
+        tainted: false, ..Default::default() };
     let auth = f.sandbox.authorize(
         &f.sandbox.check_command("curl http://x", Some(&declined)),
         None,

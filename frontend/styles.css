@@ -279,3 +279,14 @@ a.primary-button { text-decoration: none; border-radius: 8px; }
 @keyframes kuldur-ripple { from { opacity: 0.9; transform: scale(0.3); } to { opacity: 0; transform: scale(1.4); } }
 .live.owner .kuldur-cursor { opacity: 0.35; }
 .browser-program label.check { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+
+/* Kuldur at the owner's programs */
+.desktop-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.desktop-bar[hidden] { display: none; }
+.desktop-bar[data-state="paused"] { background: var(--soft); color: var(--text); }
+.desktop-bar .ghost { margin-left: auto; color: inherit; border-color: currentColor; background: transparent; }
+.desktop-bar .ghost:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
+.desktop-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: currentColor; animation: desktop-pulse 1.4s ease-in-out infinite; }
+.desktop-bar[data-state="paused"] .desktop-dot { animation: none; opacity: 0.5; }
+@keyframes desktop-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .desktop-dot { animation: none; } }
