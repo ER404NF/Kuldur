@@ -6,6 +6,8 @@ Originally locked 2026-11-28; revised after the M0 benchmarks and the M1.5 desig
    agent and coder. Chosen because it passed 6/6 coding tasks (8B: 3/6, 14B: 4/6) and
    is abliterated. Cost: ~9 tok/s on this laptop. The 8B, 14B and 7B were removed
    (`ollama pull huihui_ai/qwen3-abliterated:8b` brings the 8B back). See `docs/BENCHMARKS.md`.
+   *Revised 2026-12-23*: the 8B (`huihui_ai/qwen3-abliterated:8b`, ~48 tok/s) is the
+   main model and Setup asks for it first. The 30B is optional, for hard coding.
 2. **Research view**: step-by-step (each page opened + text read) via OpenCLI.
    Not a literal "watch the browser scroll" view.
 3. **Build**: custom backend + custom UI (not wrapping an existing agent).
