@@ -38,6 +38,17 @@ pub enum Event {
         tier: String,
         model: String,
     },
+    /// The agent's checklist for a long job, sent whenever it changes.
+    Plan {
+        steps: Vec<crate::tools::plan::Step>,
+    },
+    /// Speed of one model reply: time to first token, tokens per second, cache use.
+    ModelStats(crate::model::ModelStats),
+    /// Kuldur stepped in: "empty", "malformed", "cut_off", "unverified",
+    /// "unfinished_plan" or "history_condensed".
+    Recovery {
+        reason: String,
+    },
     Error {
         message: String,
     },

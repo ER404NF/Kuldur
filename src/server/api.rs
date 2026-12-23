@@ -111,6 +111,7 @@ pub async fn get_chat(
 ) -> ApiResult<Value> {
     authorize(&state, &headers)?;
     let chat = state.store.chat(&id).map_err(bad)?;
+    super::warm_up(&state);
     Ok(Json(json!({
         "id": chat.id,
         "title": chat.title,

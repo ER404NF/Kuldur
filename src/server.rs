@@ -654,7 +654,20 @@ impl Drop for ConnectionCount {
     }
 }
 
+/// Load the everyday model in the background so the first reply is quick.
+fn warm_up(state: &AppState) {
+    // A running turn is using the model already.
+    if state.busy.available_permits() == 0 {
+        return;
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        crate::models::warm(&state.config, &state.root, state.client.as_ref()).await;
+    });
+}
+
 async fn websocket_session(socket: WebSocket, state: AppState) {
+    warm_up(&state);
     let _counted = ConnectionCount::new();
     let (mut socket_tx, mut socket_rx) = socket.split();
     let (event_tx, mut event_rx) = mpsc::unbounded_channel::<Event>();
@@ -756,10 +769,11 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                 }
                 if role == "agent" && state.config.backend == "ollama" {
                     let prefs = crate::models::Prefs::load(&state.root, &state.config);
-                    let wanted = prefs.tier_for(&text, model.as_deref());
                     let installed =
                         crate::setup::installed_models(&state.config.ollama_host).await;
-                    let (tier, name) = prefs.resolve(wanted, installed.as_deref());
+                    let loaded = crate::system::loaded_names(&state.config.ollama_host).await;
+                    let (tier, name) =
+                        prefs.choose(&text, model.as_deref(), installed.as_deref(), &loaded);
                     let _ = event_tx.send(Event::ModelChoice {
                         tier: tier.name().into(),
                         model: name.clone(),
@@ -902,6 +916,7 @@ pub async fn serve(config: Config, bind: &str, allow_lan: bool) -> Result<()> {
     let root = runtime_root();
     let state = AppState::new(config, actual, root.clone(), auth)?;
     let frontend = root.join("frontend");
+    warm_up(&state);
     println!("Kuldur web UI: http://{actual}");
     axum::serve(listener, router(state, frontend))
         .await
@@ -967,6 +982,7 @@ mod tests {
             risky_patterns: vec![],
             max_steps: 6,
             command_timeout: 5,
+            keep_alive: "30m".into(),
             backend: "ollama".into(),
             api_key: None,
             project_instructions: String::new(),
@@ -1093,6 +1109,7 @@ mod tests {
             vec![Ok(ChatResponse {
                 text: "hello from Kuldur".into(),
                 calls: vec![],
+                ..Default::default()
             })],
         )
         .await;
@@ -1166,10 +1183,12 @@ mod tests {
                         name: "delete_file".into(),
                         arguments: json!({"path":"keep.txt"}),
                     }],
+                    ..Default::default()
                 }),
                 Ok(ChatResponse {
                     text: "not deleted".into(),
                     calls: vec![],
+                    ..Default::default()
                 }),
             ],
         )
@@ -1225,6 +1244,7 @@ mod tests {
             vec![Ok(ChatResponse {
                 text: "hello back".into(),
                 calls: vec![],
+                ..Default::default()
             })],
         )
         .await;

@@ -23,6 +23,8 @@ pub struct Config {
     pub risky_patterns: Vec<String>,
     pub max_steps: usize,
     pub command_timeout: u64,
+    /// How long Ollama keeps an idle model in memory ("30m", or -1 for always).
+    pub keep_alive: String,
     /// "ollama" or "llamacpp" (llama-server's OpenAI-style API).
     pub backend: String,
     /// Key for a llama-server started with --api-key. Environment only.
@@ -55,6 +57,7 @@ struct Models {
 struct Ollama {
     host: Option<String>,
     max_context_tokens: Option<usize>,
+    keep_alive: Option<String>,
     backend: Option<String>,
 }
 #[derive(Debug, Default, Deserialize)]
@@ -165,6 +168,10 @@ impl Config {
             )
             .parse()
             .context("MAX_CONTEXT_TOKENS must be a positive integer")?,
+            keep_alive: env_or(
+                "KULDUR_KEEP_ALIVE",
+                raw.ollama.keep_alive.unwrap_or_else(|| "30m".into()),
+            ),
             brain_vault: rooted(
                 root,
                 env_or(
@@ -188,7 +195,7 @@ impl Config {
                 raw.safety.confirm_risky_commands.unwrap_or(true),
             ),
             risky_patterns: raw.safety.risky_patterns,
-            max_steps: raw.agent.max_steps.unwrap_or(15),
+            max_steps: raw.agent.max_steps.unwrap_or(40),
             command_timeout: raw.agent.command_timeout.unwrap_or(60),
         })
     }
@@ -213,7 +220,7 @@ mod tests {
         assert_eq!(cfg.coder_model, "c");
         assert_eq!(cfg.workspace_dir, dir.path().join("work"));
         assert_eq!(cfg.max_context_tokens, 8192);
-        assert_eq!(cfg.max_steps, 15);
+        assert_eq!(cfg.max_steps, 40);
         assert!(cfg.confirm_risky);
     }
 
@@ -222,6 +229,6 @@ mod tests {
         let cfg = Config::load(None).unwrap();
         assert_eq!(cfg.agent_model, "huihui_ai/qwen3-coder-abliterated:30b");
         assert_eq!(cfg.max_context_tokens, 8192);
-        assert_eq!(cfg.max_steps, 15);
+        assert_eq!(cfg.max_steps, 40);
     }
 }

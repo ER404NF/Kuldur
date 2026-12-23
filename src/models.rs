@@ -2,12 +2,13 @@
 //! The owner chooses the models and the mode here; the agent can neither read
 //! nor change this file's contents through its tools (`data/` is protected).
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::LazyLock};
 
 use anyhow::{Context, Result, bail};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::config::Config;
+use crate::{config::Config, model::ChatClient};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -30,7 +31,7 @@ impl Tier {
     fn fallbacks(self) -> [Tier; 3] {
         match self {
             Tier::Fast => [Tier::Fast, Tier::Balanced, Tier::Deep],
-            Tier::Balanced => [Tier::Balanced, Tier::Deep, Tier::Fast],
+            Tier::Balanced => [Tier::Balanced, Tier::Fast, Tier::Deep],
             Tier::Deep => [Tier::Deep, Tier::Balanced, Tier::Fast],
         }
     }
@@ -143,6 +144,31 @@ impl Prefs {
         }
     }
 
+    /// The model for this message. In auto mode a model that is already loaded
+    /// and good enough is kept, because every switch costs a reload.
+    pub fn choose(
+        &self,
+        text: &str,
+        requested: Option<&str>,
+        installed: Option<&[String]>,
+        loaded: &[String],
+    ) -> (Tier, String) {
+        let wanted = self.tier_for(text, requested);
+        let automatic = !matches!(
+            requested.unwrap_or(&self.mode),
+            "fast" | "balanced" | "deep"
+        );
+        // Any model can answer small talk. Use the everyday one, which the next
+        // message will probably need, unless the small one is loaded already.
+        if automatic && wanted == Tier::Fast && !crate::setup::has_model(loaded, &self.fast) {
+            let (tier, name) = self.resolve(Tier::Balanced, installed);
+            if tier == Tier::Balanced {
+                return (tier, name);
+            }
+        }
+        self.resolve(wanted, installed)
+    }
+
     /// The model to use for `tier`. With a list of installed models, a missing
     /// one is replaced by the nearest installed tier; without it (Ollama not
     /// answering) the requested name is returned and the normal error follows.
@@ -156,6 +182,46 @@ impl Prefs {
             }
         }
         (tier, self.model(tier).to_string())
+    }
+}
+
+/// Which model to load before the first message, if any. Deep is never loaded
+/// unasked, and nothing happens while one of the chat models is in memory.
+fn warm_target(prefs: &Prefs, installed: &[String], loaded: &[String]) -> Option<String> {
+    let chat_models = [&prefs.fast, &prefs.balanced, &prefs.deep];
+    if chat_models.iter().any(|m| crate::setup::has_model(loaded, m)) {
+        return None;
+    }
+    let wanted = match prefs.mode.as_str() {
+        "auto" => Tier::Balanced,
+        _ => prefs.tier_for("", None),
+    };
+    let (tier, name) = prefs.resolve(wanted, Some(installed));
+    (tier != Tier::Deep && name != prefs.deep && crate::setup::has_model(installed, &name))
+        .then_some(name)
+}
+
+/// Get the everyday model ready. Called when the app starts and a chat opens;
+/// returns at once when there is nothing to do.
+pub async fn warm(config: &Config, root: &Path, client: &dyn ChatClient) {
+    static WARMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    if config.backend != "ollama" {
+        return;
+    }
+    let Ok(_only_one) = WARMING.try_lock() else {
+        return;
+    };
+    let Some(installed) = crate::setup::installed_models(&config.ollama_host).await else {
+        return;
+    };
+    let loaded = crate::system::loaded_names(&config.ollama_host).await;
+    let prefs = Prefs::load(root, config);
+    if let Some(name) = warm_target(&prefs, &installed, &loaded) {
+        let (system, tools) = crate::agent::prompt_prefix(config);
+        // A failure here is not worth a message: the first chat reports it.
+        let _ = client
+            .warm(&[system], &tools, &format!("model:{name}"))
+            .await;
     }
 }
 
@@ -178,27 +244,36 @@ pub fn valid_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-const DEEP_WORDS: &[&str] = &[
-    "implement", "refactor", "debug", "architecture", "algorithm", "write a program",
-    "write a script", "write code", "write a function", "write a class", "build a ",
-    "fix the bug", "unit test", "security", "vulnerab", "exploit", "reverse engineer",
-    "optimi", "analy", "design a", "migrate", "compiler", "parser",
-];
+/// Clearly hard coding: a building verb together with a hard subject. Deep is
+/// 18 GB and about 6 times slower than Balanced here, so one word is not enough.
+static HARD_CODING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?isx)
+        \b(?:implement|write|build|create|design|debug|fix|optimi[sz]e|refactor|rewrite|port|migrate)\b
+        .{0,80}
+        \b(?:compiler|parser|interpreter|algorithm|race\s+condition|deadlock|concurren\w*|multi-?thread\w*
+          |lock-free|scheduler|memory\s+leak|type\s+checker|virtual\s+machine|database\s+engine
+          |(?:whole|entire)\s+(?:codebase|project|app|application|repo|repository|module|program)
+          |codebase|architecture)\b",
+    )
+    .unwrap()
+});
 
 const TOOL_WORDS: &[&str] = &[
-    "run ", "open ", "search", "browse", "download", "create a folder", "create folder",
-    "create a file", "list files", "git ", "install", "delete", "move ", "rename",
-    "terminal", "command", "folder", "file",
+    "run ", "open ", "search", "browse", "download", "create", "list ", "git ", "install",
+    "delete", "move ", "rename", "terminal", "command", "folder", "file", "code", "script",
+    "write", "build", "fix", "test", "debug", "implement", "refactor", "analy", "website",
+    "latest", "news", "look up", "find ", "http", "```",
 ];
 
 /// Guess how much model a message needs. Deliberately simple and predictable.
+/// Fast means "any model will do"; Balanced is the default for real work.
 pub fn classify(text: &str) -> Tier {
-    let lower = text.to_lowercase();
-    let length = text.chars().count();
-    if text.contains("```") || length > 1_500 || DEEP_WORDS.iter().any(|w| lower.contains(w)) {
+    if HARD_CODING.is_match(text) {
         return Tier::Deep;
     }
-    if length > 400 || TOOL_WORDS.iter().any(|w| lower.contains(w)) {
+    let lower = text.to_lowercase();
+    if text.chars().count() > 200 || TOOL_WORDS.iter().any(|w| lower.contains(w)) {
         return Tier::Balanced;
     }
     Tier::Fast
@@ -256,8 +331,22 @@ mod tests {
     fn jobs_are_sorted_by_how_much_model_they_need() {
         assert_eq!(classify("what is the capital of Peru?"), Tier::Fast);
         assert_eq!(classify("create a folder called notes"), Tier::Balanced);
-        assert_eq!(classify("refactor this module"), Tier::Deep);
-        assert_eq!(classify("see ```fn main() {}```"), Tier::Deep);
+        // Were Deep; the 8B handles them about 6 times faster.
+        for everyday in [
+            "refactor this module",
+            "see ```fn main() {}```",
+            "analyze this spreadsheet",
+            "is this website's security good?",
+            "build a landing page",
+            "write a script that renames my photos",
+            "debug this test",
+        ] {
+            assert_eq!(classify(everyday), Tier::Balanced, "{everyday}");
+        }
+        assert_eq!(classify("Write a parser for this grammar"), Tier::Deep);
+        assert_eq!(classify("refactor the entire codebase to async"), Tier::Deep);
+        assert_eq!(classify("Fix the race condition in the queue"), Tier::Deep);
+        assert_eq!(classify("what is a compiler?"), Tier::Fast);
         assert_eq!(classify(&"hello ".repeat(100)), Tier::Balanced);
     }
 
@@ -268,6 +357,39 @@ mod tests {
         assert_eq!(p.tier_for("hi", Some("deep")), Tier::Deep);
         p.mode = "balanced".into();
         assert_eq!(p.tier_for("refactor everything", None), Tier::Balanced);
+    }
+
+    #[test]
+    fn a_loaded_model_is_kept_when_it_is_good_enough() {
+        let p = prefs();
+        let all = ["f", "b", "d"].map(String::from);
+        let name = |text: &str, asked: Option<&str>, loaded: &[&str]| {
+            let loaded: Vec<String> = loaded.iter().map(|s| s.to_string()).collect();
+            p.choose(text, asked, Some(&all), &loaded).1
+        };
+        assert_eq!(name("hi", None, &[]), "b");
+        assert_eq!(name("hi", None, &["b"]), "b");
+        assert_eq!(name("hi", None, &["f"]), "f");
+        assert_eq!(name("run the tests", None, &["f"]), "b");
+        assert_eq!(name("run the tests", None, &["d"]), "b");
+        assert_eq!(name("write a compiler", None, &["b"]), "d");
+        assert_eq!(name("hi", Some("fast"), &["b"]), "f");
+        assert_eq!(name("hi", Some("deep"), &["b"]), "d");
+    }
+
+    #[test]
+    fn warming_never_loads_deep_or_replaces_a_loaded_model() {
+        let mut p = prefs();
+        let list = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(warm_target(&p, &list(&["f", "b", "d"]), &[]), Some("b".into()));
+        assert_eq!(warm_target(&p, &list(&["f", "d"]), &[]), Some("f".into()));
+        assert_eq!(warm_target(&p, &list(&["d"]), &[]), None);
+        assert_eq!(warm_target(&p, &[], &[]), None);
+        assert_eq!(warm_target(&p, &list(&["f", "b"]), &list(&["f"])), None);
+        p.mode = "fast".into();
+        assert_eq!(warm_target(&p, &list(&["f", "b"]), &[]), Some("f".into()));
+        p.mode = "deep".into();
+        assert_eq!(warm_target(&p, &list(&["f", "b", "d"]), &[]), None);
     }
 
     #[test]
