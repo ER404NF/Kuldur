@@ -342,7 +342,7 @@ impl Sandbox {
             };
         }
         if tainted_write {
-            return Verdict::human(format!("{op} after reading untrusted web content"));
+            return Verdict::human(format!("{op} after reading untrusted content"));
         }
         Verdict::allow()
     }
@@ -422,7 +422,7 @@ impl Sandbox {
             return Verdict::confirm("terminal is set to ask");
         }
         if state.is_some_and(|s| s.tainted) && !is_readonly(original) {
-            return Verdict::human("command after reading untrusted web content");
+            return Verdict::human("command after reading untrusted content");
         }
         Verdict::allow()
     }

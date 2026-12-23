@@ -1,7 +1,7 @@
 # Copy to config/config.yaml and edit.
 models:
-  agent: huihui_ai/qwen3-coder-abliterated:30b   # research / learning / tool use
-  coder: huihui_ai/qwen3-coder-abliterated:30b                # heavy coding
+  agent: huihui_ai/qwen3-abliterated:8b            # everyday chat and tool use, ~48 tok/s
+  coder: huihui_ai/qwen3-coder-abliterated:30b   # optional, hard coding, 7-9 tok/s
   embed: nomic-embed-text
   default: agent
 

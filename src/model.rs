@@ -175,7 +175,7 @@ pub enum ModelError {
 
 /// Convert the shared flag into an async signal so cancellation can interrupt
 /// HTTP connect/read waits, not only the gaps between streamed chunks.
-async fn wait_for_cancel(cancel: Option<&AtomicBool>) {
+pub(crate) async fn wait_for_cancel(cancel: Option<&AtomicBool>) {
     loop {
         if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
             return;

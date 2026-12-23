@@ -32,6 +32,16 @@ uuid = { version = "1.21.0", features = ["v4"] }
 base64 = "0.22"
 ignore = "0.4.35"
 globset = "0.4.22"
+# Reading files the owner gives Kuldur (src/documents.rs, src/media.rs). All pure Rust.
+calamine = { version = "0.40.0", features = ["chrono"] }
+chardetng = "1.0.0"
+csv = "1.4.0"
+encoding_rs = "0.8.44"
+hayro = "0.10.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+quick-xml = "0.42"
+flate2 = "1.1.11"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

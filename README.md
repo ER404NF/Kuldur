@@ -17,10 +17,11 @@ Ollama server.
   Dictation needs whisper.cpp installed (see `docs/HANDOFF.md`).
 - M4–M6: Brain, approved skills and packaging — not implemented yet.
 
-The selected model is `huihui_ai/qwen3-coder-abliterated:30b`, an 18 GB MoE model
-with roughly 3B active parameters. It measured about 7–9 tokens/second on the target
-laptop. Large dense models are not practical on its 8 GB VRAM / 16 GB RAM; this MoE
-model is the measured exception. `nomic-embed-text` is installed for the future Brain.
+The everyday model is `huihui_ai/qwen3-abliterated:8b` (5 GB, about 48 tokens/second on the
+target laptop, fully on its 8 GB graphics card). `huihui_ai/qwen3-coder-abliterated:30b`
+(18 GB, 7-9 tokens/second) is optional and used for hard coding or when the owner picks
+Deep. `qwen3-vl:4b-instruct` is optional and lets Kuldur see. `nomic-embed-text` is for
+the future Brain.
 
 ## Quickstart
 
@@ -28,7 +29,7 @@ Requirements:
 
 - Rust 1.100 or newer with the MSVC toolchain on Windows.
 - Ollama running on `http://localhost:11434`.
-- `huihui_ai/qwen3-coder-abliterated:30b` installed in Ollama.
+- `huihui_ai/qwen3-abliterated:8b` installed in Ollama (Settings, Setup can download it).
 
 ```powershell
 # Build and test

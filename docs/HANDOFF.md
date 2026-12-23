@@ -16,6 +16,8 @@ Current as of 2026-12-13. M1, M1.5, M2 and the M3 browser are committed
 - `src/store.rs`: projects and saved chats as JSON under `data/`.
 - `src/system.rs`: RAM, VRAM, disk and loaded-model readings.
 - `src/voice.rs`: dictation through a local `whisper-cli`.
+- `src/documents.rs`, `src/media.rs`, `src/tools/reading.rs`: `read_document`, `look_at_image` and `watch_media` (needs ffmpeg). File text is untrusted and taints the turn.
+- `src/server/upload.rs`: chat attachments, stored in `workspace/attachments/<chat id>/`.
 - `src/updater.rs`: GitHub Release checks, SHA-256 verification and self-restart.
 - `frontend/`: dependency-free workbench (sidebar, chat, activity panel, settings).
 

@@ -3,6 +3,7 @@ pub mod files;
 pub mod plan;
 pub mod process;
 pub mod project;
+pub mod reading;
 pub mod search;
 pub mod terminal;
 mod tree;
@@ -103,7 +104,7 @@ fn permit(
     }
 }
 
-/// Tools whose results contain web content. Using any of them taints the turn.
+/// Tools whose results contain web content or files from elsewhere. Using any of them taints the turn.
 pub const UNTRUSTED_TOOLS: &[&str] = &[
     "web_search",
     "open_url",
@@ -116,6 +117,9 @@ pub const UNTRUSTED_TOOLS: &[&str] = &[
     "browser_scroll",
     "browser_video",
     "browser_look",
+    "read_document",
+    "look_at_image",
+    "watch_media",
 ];
 
 fn schema(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
@@ -220,6 +224,7 @@ pub fn tool_schemas() -> Vec<Value> {
     tools.extend(search::schemas());
     tools.extend(process::schemas());
     tools.extend(project::schemas());
+    tools.extend(reading::schemas());
     tools
 }
 
@@ -242,6 +247,7 @@ pub fn known_tools() -> Vec<&'static str> {
         tools.extend(more);
     }
     tools.extend(crate::browser::BROWSER_TOOLS.iter().copied());
+    tools.extend(reading::TOOLS.iter().copied());
     tools
 }
 
@@ -342,6 +348,7 @@ pub async fn dispatch(
                 let op = match name {
                     "read_file" | "list_dir" => FileOp::Read,
                     "delete_file" => FileOp::Delete,
+                    _ if reading::TOOLS.contains(&name) => FileOp::Read,
                     _ => FileOp::Write,
                 };
                 let verdict = sandbox.file_verdict(&resolved, op, Some(state));
@@ -378,6 +385,10 @@ pub async fn dispatch(
                             &sandbox.workspace,
                             &sandbox.permissions.folders,
                         ),
+                        _ if reading::TOOLS.contains(&name) => tokio::select! {
+                            result = reading::run(name, &resolved, args) => result,
+                            _ = terminal::interrupted() => Err("stopped by the user".into()),
+                        },
                         _ => unreachable!(),
                     };
                     outcome.unwrap_or_else(|e| format!("ERROR: {e}"))

@@ -1,6 +1,6 @@
-//! Kuldur's eyes and ears for the browser.
+//! Kuldur's eyes and ears, used by the browser and by files the owner gives it.
 //!
-//! Seeing: screenshots of the page or of a playing video go to a small local
+//! Seeing: screenshots, picture files and video frames go to a small local
 //! vision model (Ollama), which describes them in words for the agent.
 //! Hearing: a video's sound is recorded in the page and turned into text by
 //! the same whisper.cpp Kuldur uses for dictation. Everything stays on this
@@ -56,6 +56,11 @@ pub async fn vision_model() -> Result<(Config, String), String> {
 
 /// Ask the vision model about one or more pictures (base64 JPEG or PNG).
 pub async fn look(images: &[String], prompt: &str) -> Result<String, String> {
+    look_for(images, prompt, 700).await
+}
+
+/// Like `look`, with a limit on the length of the answer in tokens.
+pub async fn look_for(images: &[String], prompt: &str, max_tokens: u32) -> Result<String, String> {
     let (config, model) = vision_model().await?;
     let client = crate::http_builder()
         .connect_timeout(Duration::from_secs(10))
@@ -68,7 +73,7 @@ pub async fn look(images: &[String], prompt: &str) -> Result<String, String> {
         // Unload soon after, so the model does not hold memory other apps need.
         "keep_alive": "2m",
         "messages": [{"role": "user", "content": prompt, "images": images}],
-        "options": {"temperature": 0.2, "num_predict": 700, "num_ctx": 8192},
+        "options": {"temperature": 0.2, "num_predict": max_tokens, "num_ctx": 8192},
     });
     let reply: Value = client
         .post(format!("{}/api/chat", config.ollama_host.trim_end_matches('/')))

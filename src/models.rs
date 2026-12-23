@@ -94,7 +94,7 @@ impl Prefs {
             mode: "auto".into(),
             fast: SUGGESTIONS[0].name.into(),
             balanced: SUGGESTIONS[1].name.into(),
-            deep: config.agent_model.clone(),
+            deep: config.coder_model.clone(),
         }
     }
 

@@ -191,7 +191,8 @@
     if (kind === "assistant") {
       node.source = text;
       markdown(node, text);
-    } else node.textContent = kind === "activity" ? toolLabel(text) : text;
+    } else if (kind === "user") showUserText(node, text);
+    else node.textContent = kind === "activity" ? toolLabel(text) : text;
     home().append(node);
     if (home() === thread) scrollToEnd();
     return node;
@@ -203,6 +204,7 @@
       edit_file: "Edited a file", list_dir: "Listed a folder", delete_file: "Moved a file to the bin",
       browser_search: "Searched the web", browser_open: "Opened a page", browser_read: "Read the page",
       browser_click: "Clicked", browser_type: "Typed",
+      read_document: "Read a document", look_at_image: "Looked at a picture", watch_media: "Watched or listened to a file",
     };
     return labels[name] || name;
   }
@@ -311,7 +313,7 @@
     button.classList.toggle("stop", state.running);
     button.setAttribute("aria-label", state.running ? "Interrupt" : "Send message");
     button.title = state.running ? "Interrupt (Esc)" : "Send (Enter)";
-    button.disabled = !state.connected || (!state.running && !input.value.trim());
+    button.disabled = !state.connected || (!state.running && !input.value.trim() && !attached().length);
   }
 
   function setRunning(running) {
@@ -541,8 +543,143 @@
   }
   function showDraft() {
     input.value = readDrafts()[draftKey()] || "";
+    renderAttachments();
     resizeInput();
   }
+
+  // ------------------------------------------------------------ attachments
+
+  // Files wait here, per chat like the drafts, and are uploaded on send.
+  const waiting = new Map();
+  const attached = () => waiting.get(draftKey()) || [];
+  const MAX_FILES = 20;
+  const MAX_FILE_BYTES = 1024 ** 3;
+  // Kept in step with ATTACHED in src/store.rs.
+  const ATTACHED = "\n\nRead the attached files (use read_document, look_at_image or watch_media):";
+
+  function fileSize(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 ** 2) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  }
+
+  function fileChip(name, detail, onRemove) {
+    const chip = el("span", "file-chip");
+    chip.title = name;
+    chip.append(el("span", "name", name));
+    if (detail) chip.append(el("span", "size", detail));
+    if (onRemove) {
+      const remove = el("button", "", "×");
+      remove.type = "button";
+      remove.setAttribute("aria-label", `Remove ${name}`);
+      remove.addEventListener("click", onRemove);
+      chip.append(remove);
+    }
+    return chip;
+  }
+
+  function renderAttachments() {
+    const box = $("#attachments");
+    const items = attached();
+    box.hidden = !items.length;
+    box.replaceChildren(...items.map((item) => {
+      const chip = fileChip(item.file.name, item.busy ? "Uploading…" : fileSize(item.file.size), item.busy ? null : () => {
+        waiting.set(draftKey(), attached().filter((other) => other !== item));
+        renderAttachments();
+        input.focus();
+      });
+      if (item.failed) chip.classList.add("failed");
+      return chip;
+    }));
+    updateSend();
+  }
+
+  function addFiles(files) {
+    const items = [...attached()];
+    for (const file of files) {
+      if (items.length >= MAX_FILES) {
+        toast(`You can attach up to ${MAX_FILES} files to one message.`);
+        break;
+      }
+      if (file.size > MAX_FILE_BYTES) toast(`${file.name} is too big. The limit is 1 GB.`);
+      else items.push({ file, path: null, busy: false, failed: false });
+    }
+    waiting.set(draftKey(), items);
+    renderAttachments();
+    input.focus();
+  }
+
+  // A failed upload keeps its chip; files already uploaded are not sent twice.
+  async function uploadFiles(items, chatId) {
+    for (const item of items.filter((i) => !i.path)) {
+      item.busy = true;
+      item.failed = false;
+      renderAttachments();
+      try {
+        const saved = await api(`/api/chats/${chatId}/files`, {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(item.file.name) },
+          body: item.file,
+        });
+        item.path = saved.path;
+      } catch (error) {
+        item.failed = true;
+        throw new Error(`Could not attach ${item.file.name}: ${error.message}`);
+      } finally {
+        item.busy = false;
+        renderAttachments();
+      }
+    }
+    return items.map((item) => item.path);
+  }
+
+  function showUserText(node, text) {
+    const at = text.lastIndexOf(ATTACHED);
+    if (at < 0) {
+      node.textContent = text;
+      return;
+    }
+    node.textContent = text.slice(0, at);
+    const chips = el("div", "attachments");
+    text.slice(at + ATTACHED.length).split("\n").filter((line) => line.startsWith("- ")).forEach((line) => {
+      chips.append(fileChip(line.slice(2).split("/").pop()));
+    });
+    node.append(chips);
+  }
+
+  const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes("Files");
+  let dragDepth = 0;
+  function dragging(change) {
+    dragDepth = change ? Math.max(0, dragDepth + change) : 0;
+    $("#chat").classList.toggle("dropping", dragDepth > 0);
+  }
+  $("#attach").addEventListener("click", () => $("#attach-input").click());
+  $("#attach-input").addEventListener("change", (event) => {
+    addFiles([...event.target.files]);
+    event.target.value = "";
+  });
+  $("#chat").addEventListener("dragenter", (event) => hasFiles(event) && dragging(1));
+  $("#chat").addEventListener("dragleave", (event) => hasFiles(event) && dragging(-1));
+  $("#chat").addEventListener("drop", (event) => {
+    if (!hasFiles(event)) return;
+    const items = [...event.dataTransfer.items].filter((item) => item.kind === "file");
+    const files = items.filter((item) => !item.webkitGetAsEntry?.()?.isDirectory).map((item) => item.getAsFile()).filter(Boolean);
+    if (files.length < items.length) toast("Folders cannot be attached. Drop the files inside instead.");
+    addFiles(files);
+  });
+  // Without this a file dropped beside the chat would replace the whole page.
+  window.addEventListener("dragover", (event) => hasFiles(event) && event.preventDefault());
+  window.addEventListener("drop", (event) => {
+    if (hasFiles(event)) event.preventDefault();
+    dragging(0);
+  });
+  input.addEventListener("paste", (event) => {
+    const files = [...(event.clipboardData?.files || [])];
+    // Copied cells and text can carry a picture too; then the text is wanted.
+    if (!files.length || event.clipboardData.types.includes("text/plain")) return;
+    event.preventDefault();
+    addFiles(files);
+  });
 
   function newChat() {
     saveDraft();
@@ -641,12 +778,13 @@
 
   let submitting = false;
   const submit = guard(async () => {
-    const text = input.value.trim();
-    if (state.running && text) {
+    const words = input.value.trim();
+    const items = attached();
+    if (state.running && (words || items.length)) {
       toast("Kuldur is busy with another message. Press Esc to interrupt it first.");
       return;
     }
-    if (!text || !state.connected || submitting) return;
+    if ((!words && !items.length) || !state.connected || submitting) return;
     submitting = true;
     try {
       if (!state.chatId) {
@@ -655,6 +793,16 @@
         const drafts = readDrafts();
         delete drafts[previous];
         localStorage.setItem("kuldur-drafts", JSON.stringify(drafts));
+        saveDraft();
+        waiting.delete(previous);
+        waiting.set(state.chatId, items);
+      }
+      const chatId = state.chatId;
+      let text = words;
+      if (items.length) {
+        const paths = await uploadFiles(items, chatId);
+        if (state.chatId !== chatId) throw new Error("The files are attached in the other chat. Go back there and press send.");
+        text = `${words || `What is in ${items.map((item) => item.file.name).join(", ")}?`}${ATTACHED}\n${paths.map((path) => `- ${path}`).join("\n")}`;
       }
       state.assistant = null;
       if (send({ type: "chat", text, role: "agent", chat_id: state.chatId, model: $("#model-pick").hidden ? undefined : $("#model-pick").value })) {
@@ -662,6 +810,8 @@
         addMessage("user", text);
         input.value = "";
         saveDraft();
+        waiting.delete(state.chatId);
+        renderAttachments();
         setRunning(true);
         resizeInput();
         refreshLibrary();

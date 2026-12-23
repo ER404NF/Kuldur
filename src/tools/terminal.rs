@@ -1,11 +1,11 @@
-use std::{path::Path, process::Stdio, sync::LazyLock};
+use std::{path::Path, process::Stdio, sync::{LazyLock, atomic::AtomicBool}};
 
 use regex::Regex;
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::{Child, Command},
-    sync::{Notify, mpsc},
+    sync::{watch, mpsc},
     time::{Duration, Instant, sleep_until},
 };
 
@@ -26,17 +26,34 @@ pub const MAX_TIMEOUT_SECS: u64 = 600;
 /// program it left behind can hold the pipe open forever.
 const DRAIN: Duration = Duration::from_secs(2);
 
-static INTERRUPT: Notify = Notify::const_new();
-
-/// Stop the command that is running now, for example when the owner presses
-/// Stop. The call returns normally, so it is still audited.
-pub fn interrupt() {
-    INTERRUPT.notify_waiters();
+tokio::task_local! {
+    /// Turns true when the owner stops the job this task belongs to.
+    static STOP: watch::Receiver<bool>;
 }
 
-/// Resolves when [`interrupt`] is called.
+/// Run one tool call that ends early when `cancel` is set, for example when the
+/// owner presses Stop. The call still returns normally, so it is audited. Only
+/// this call is stopped, never a command of another job.
+pub async fn stoppable<F: Future>(cancel: Option<&AtomicBool>, work: F) -> F::Output {
+    let (stop, stopped) = watch::channel(false);
+    let work = STOP.scope(stopped, work);
+    tokio::pin!(work);
+    tokio::select! {
+        output = &mut work => return output,
+        _ = crate::model::wait_for_cancel(cancel) => {}
+    }
+    let _ = stop.send(true);
+    work.await
+}
+
+/// Resolves when the current job is stopped; never outside [`stoppable`].
 pub(super) async fn interrupted() {
-    INTERRUPT.notified().await;
+    if let Ok(mut stopped) = STOP.try_with(Clone::clone)
+        && stopped.wait_for(|stop| *stop).await.is_ok()
+    {
+        return;
+    }
+    std::future::pending().await
 }
 
 pub fn schemas() -> Vec<Value> {
@@ -280,7 +297,7 @@ pub(super) struct Finished {
     pub timed_out: bool,
 }
 
-/// Run a command to its end, its timeout, or [`interrupt`]. Dropping the future
+/// Run a command to its end, its timeout, or a stop. Dropping the future
 /// kills the whole process tree.
 pub(super) async fn execute(
     command: &str,
@@ -376,6 +393,7 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn platform_shell_arguments() {
@@ -428,14 +446,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stopping_one_job_leaves_another_alone() {
+        let cancel = AtomicBool::new(true);
+        let cwd = std::env::temp_dir();
+        let (first, second) = (sleeper(60), sleeper(2));
+        let (stopped, other) = tokio::join!(
+            stoppable(Some(&cancel), run(&first, &cwd, 60, None)),
+            stoppable(None, run(&second, &cwd, 60, None)),
+        );
+        assert!(stopped.starts_with("[stopped by the user]"), "{stopped}");
+        assert!(other.contains("started") && !other.contains("stopped by the user"), "{other}");
+    }
+
+    #[tokio::test]
     async fn the_owner_can_stop_a_running_command() {
         let started = std::time::Instant::now();
         let command = sleeper(60);
         let cwd = std::env::temp_dir();
-        let task = run(&command, &cwd, 60, None);
+        let cancel = AtomicBool::new(false);
+        let task = stoppable(Some(&cancel), run(&command, &cwd, 60, None));
         let stop = async {
             tokio::time::sleep(Duration::from_millis(1500)).await;
-            interrupt();
+            cancel.store(true, Ordering::Relaxed);
         };
         let (out, ()) = tokio::join!(task, stop);
         assert!(out.starts_with("[stopped by the user]"), "{out}");

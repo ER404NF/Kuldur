@@ -14,7 +14,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::config::Config;
+use crate::{
+    config::Config,
+    models::{Prefs, SUGGESTIONS},
+};
 
 const WHISPER_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin";
 const WHISPER_BYTES: u64 = 147_951_465;
@@ -24,7 +27,7 @@ const WHISPER_SHA256: &str = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df
 pub struct Item {
     pub id: &'static str,
     pub label: String,
-    pub size: &'static str,
+    pub size: String,
     pub installed: bool,
     /// False when Kuldur cannot fetch it itself.
     pub downloadable: bool,
@@ -69,7 +72,7 @@ impl Jobs {
         if self.current().is_some_and(|j| !j.done) {
             bail!("another download is already running");
         }
-        if !matches!(id, "agent-model" | "embed-model" | "whisper-model" | "vision-model") {
+        if !matches!(id, "agent-model" | "deep-model" | "embed-model" | "whisper-model" | "vision-model") {
             bail!("unknown setup item");
         }
         if id != "whisper-model" && config.backend != "ollama" {
@@ -82,9 +85,11 @@ impl Jobs {
         });
         let jobs = self.clone();
         let id = id.to_string();
+        let prefs = Prefs::load(&root, &config);
         tokio::spawn(async move {
             let result = match id.as_str() {
-                "agent-model" => pull(&jobs, &config.ollama_host, &config.agent_model).await,
+                "agent-model" => pull(&jobs, &config.ollama_host, &prefs.balanced).await,
+                "deep-model" => pull(&jobs, &config.ollama_host, &prefs.deep).await,
                 "embed-model" => pull(&jobs, &config.ollama_host, &config.embed_model).await,
                 "vision-model" => pull(&jobs, &config.ollama_host, crate::senses::VISION_MODEL).await,
                 _ => whisper_model(&jobs, &whisper_folder(&root)).await,
@@ -203,6 +208,14 @@ pub struct Status {
     pub items: Vec<Item>,
 }
 
+/// Download size of a model Kuldur knows.
+fn size_of(model: &str) -> String {
+    SUGGESTIONS
+        .iter()
+        .find(|s| s.name == model)
+        .map_or("size unknown".into(), |s| format!("about {} GB", s.gigabytes))
+}
+
 pub async fn status(config: &Config, root: &Path) -> Status {
     let mut items = Vec::new();
     let mut running = None;
@@ -210,19 +223,33 @@ pub async fn status(config: &Config, root: &Path) -> Status {
         let models = installed_models(&config.ollama_host).await;
         running = Some(models.is_some());
         let have = models.unwrap_or_default();
+        let prefs = Prefs::load(root, config);
+        let deep = has_model(&have, &prefs.deep);
         items.push(Item {
             id: "agent-model",
-            label: config.agent_model.clone(),
-            size: "about 18 GB",
-            installed: has_model(&have, &config.agent_model),
+            label: prefs.balanced.clone(),
+            size: size_of(&prefs.balanced),
+            installed: has_model(&have, &prefs.balanced),
             downloadable: running == Some(true),
-            optional: false,
-            note: "The chat and coding model.",
+            // Kuldur can already chat with the big model alone.
+            optional: deep && prefs.deep != prefs.balanced,
+            note: "The everyday chat and tool model.",
         });
+        if prefs.deep != prefs.balanced {
+            items.push(Item {
+                id: "deep-model",
+                label: prefs.deep.clone(),
+                size: size_of(&prefs.deep),
+                installed: deep,
+                downloadable: running == Some(true),
+                optional: true,
+                note: "Optional. Better at hard coding, but slow on a small graphics card.",
+            });
+        }
         items.push(Item {
             id: "embed-model",
             label: config.embed_model.clone(),
-            size: "about 0.3 GB",
+            size: "about 0.3 GB".into(),
             installed: has_model(&have, &config.embed_model),
             downloadable: running == Some(true),
             optional: false,
@@ -231,7 +258,7 @@ pub async fn status(config: &Config, root: &Path) -> Status {
         items.push(Item {
             id: "vision-model",
             label: format!("Seeing ({})", crate::senses::VISION_MODEL),
-            size: "about 3.3 GB",
+            size: "about 3.3 GB".into(),
             installed: has_model(&have, crate::senses::VISION_MODEL),
             downloadable: running == Some(true),
             optional: true,
@@ -242,7 +269,7 @@ pub async fn status(config: &Config, root: &Path) -> Status {
     items.push(Item {
         id: "whisper-model",
         label: "Speech model (ggml-base.bin)".into(),
-        size: "about 0.15 GB",
+        size: "about 0.15 GB".into(),
         installed: folder.join("ggml-base.bin").is_file(),
         downloadable: true,
         optional: false,
@@ -256,7 +283,7 @@ pub async fn status(config: &Config, root: &Path) -> Status {
     items.push(Item {
         id: "whisper-cli",
         label: "Speech program (whisper-cli)".into(),
-        size: "about 2 MB",
+        size: "about 2 MB".into(),
         installed: folder.join(cli).is_file(),
         downloadable: false,
         optional: false,

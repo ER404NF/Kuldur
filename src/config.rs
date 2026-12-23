@@ -227,7 +227,8 @@ mod tests {
     #[test]
     fn reads_project_example() {
         let cfg = Config::load(None).unwrap();
-        assert_eq!(cfg.agent_model, "huihui_ai/qwen3-coder-abliterated:30b");
+        assert_eq!(cfg.agent_model, "huihui_ai/qwen3-abliterated:8b");
+        assert_eq!(cfg.coder_model, "huihui_ai/qwen3-coder-abliterated:30b");
         assert_eq!(cfg.max_context_tokens, 8192);
         assert_eq!(cfg.max_steps, 40);
     }

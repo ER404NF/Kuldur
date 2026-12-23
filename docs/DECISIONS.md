@@ -23,6 +23,8 @@ Originally locked 2026-11-28; revised after the M0 benchmarks and the M1.5 desig
 8. **Every action is logged** to `logs/audit-*.jsonl` (file contents are not logged).
 9. **Cross-platform**: Windows now; macOS paths written but untested (a Mac mini M4
    with 32 GB could run the same 30B model in fast memory).
+10. **Two chat models** (2026-12-23, revises decision 1): the 8B is the default because
+    speed matters for everyday work; the 30B is optional, for hard coding.
 
 ## Hard constraint
 8 GB VRAM + 16 GB RAM. The 30B runs ~60-70% on CPU and leaves almost no free RAM.

@@ -47,6 +47,8 @@ use crate::{
 };
 
 mod api;
+mod upload;
+pub use upload::FOLDER as ATTACHMENTS;
 
 #[derive(RustEmbed)]
 #[folder = "frontend/"]
@@ -402,6 +404,7 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
                 .put(api::rename_chat)
                 .delete(api::delete_chat),
         )
+        .route("/api/chats/{id}/files", post(upload::attach))
         .route("/api/projects", post(api::create_project))
         .route(
             "/api/projects/{id}",
@@ -1027,6 +1030,19 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
         (address, task)
+    }
+
+    /// A state without a running server, rooted in a temporary folder.
+    pub(super) fn test_state(root: &Path) -> AppState {
+        let workspace = root.join("workspace");
+        fs::create_dir_all(&workspace).unwrap();
+        AppState::new(
+            test_config(workspace),
+            "127.0.0.1:0".parse().unwrap(),
+            root.to_path_buf(),
+            AuthState::local(),
+        )
+        .unwrap()
     }
 
     #[test]
