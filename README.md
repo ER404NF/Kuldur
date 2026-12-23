@@ -15,6 +15,9 @@ Ollama server.
 - M3: web research in a visible browser Kuldur controls — implemented.
 - Workbench: saved chats, projects, settings, memory meters, interrupt — implemented.
   Dictation needs whisper.cpp installed (see `docs/HANDOFF.md`).
+- Live (Windows): with your switch on, Kuldur follows a window or the screen, the
+  computer's sound and the microphone, and answers about what is happening. Nothing seen
+  or heard is saved, except what you and Kuldur write in the chat.
 - M4–M6: Brain, approved skills and packaging — not implemented yet.
 
 The everyday model is `huihui_ai/qwen3-abliterated:8b` (5 GB, about 48 tokens/second on the

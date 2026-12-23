@@ -29,6 +29,12 @@ Originally locked 2026-11-28; revised after the M0 benchmarks and the M1.5 desig
    with 32 GB could run the same 30B model in fast memory).
 10. **Two chat models** (2026-12-23, revises decision 1): the 8B is the default because
     speed matters for everyday work; the 30B is optional, for hard coding.
+11. **Live seeing and hearing, only while the owner has it on** (2026-12-23 at the
+    owner's request; revises "no spoken replies and no always-on listening" from M3).
+    Only the interface can start it, there is no tool for it, and it ends with its
+    window. Sound, pictures and the timeline stay in memory. Recognition runs on the
+    processor with whisper.cpp, so the graphics card stays free for the chat model.
+    Hands-free speech is the owner's word for a message, never for an approval.
 
 ## Hard constraint
 8 GB VRAM + 16 GB RAM. The 30B runs ~60-70% on CPU and leaves almost no free RAM.

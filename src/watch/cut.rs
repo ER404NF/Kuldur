@@ -69,7 +69,7 @@ impl Cutter {
         let mut done = Vec::new();
         let whole = self.rest.len() / FRAME * FRAME;
         let sound: Vec<i16> = self.rest.drain(..whole).collect();
-        for frame in sound.chunks_exact(FRAME) {
+        for frame in sound.as_chunks::<FRAME>().0 {
             done.extend(self.frame(frame, playing));
         }
         done

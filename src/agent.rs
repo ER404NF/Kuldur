@@ -571,8 +571,7 @@ pub async fn run_agent_with(
     role_name: &str,
 ) -> String {
     history.push(json!({"role":"user", "content":user_message}));
-    let mut state = TurnState::default();
-    state.tainted = notes.is_some();
+    let mut state = TurnState { tainted: notes.is_some(), ..Default::default() };
     state.desktop.outside = notes.is_some();
     if let Some(audit) = &sandbox.audit {
         audit.record(json!({"event":"turn_start", "message":user_message.chars().take(200).collect::<String>()}));

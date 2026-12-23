@@ -19,6 +19,7 @@ Rust / axum server          src/server.rs
           └── desktop         desktop_look, desktop_act (only offered when allowed)
     │
     ├── desktop control       src/desktop.rs (rules), src/desktop/windows.rs (screen, input)
+    ├── Live                  src/watch.rs, src/watch/, src/server/watch.rs (no model tool)
     │
     ├── Ollama                localhost:11434
     ├── Brain (M4)            brain/vault/
@@ -125,6 +126,30 @@ clearly hard coding or by the owner's choice. All requests to a model use the sa
 - Elements are numbered on read. A number keeps its meaning until the tab shows another page.
 - An action is described to the owner, checked again right before it happens, and answered with what changed.
 - Closed shadow roots cannot be read. Frames smaller than about 110 x 110 pixels are left out.
+
+## Live
+
+```text
+computer sound ─┐                                             ┌─► captions in the interface
+                ├─► cut at pauses ─► waiting list ─► whisper ─┤
+microphone ─────┘   (cut.rs)        (3 per source)            ├─► timeline ─► notes with a message
+window / screen ─► changed? ─► read its text ─► new lines ────┤
+                       └─► too little text ─► vision model ───┘
+```
+
+- One session at most. It belongs to the `/ws/live` connection that started it, so it
+  ends when that window closes. Nothing new can be switched on during a model turn;
+  switching off always works.
+- Backlog: at most three pieces of sound wait per source and the oldest is dropped. The
+  watcher keeps no pictures, so the next look always uses the newest one.
+- A small picture is compared once a second; text is read only after a change, and less
+  often while a video plays. The vision model gets at most one look per 20 seconds (120
+  when it pushes the chat model off the graphics card), only when chat has been quiet for
+  10 seconds, and a chat message interrupts it.
+- `run_agent_with` puts the notes next to the owner's message in the request only, so the
+  reusable start of the prompt and the saved history do not change.
+- Hands-free speech becomes a normal chat message, sent by the window that started Live.
+  Sound that may come from the loudspeaker, or that is said during a job, is not sent.
 
 ## Current limitations
 

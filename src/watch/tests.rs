@@ -465,3 +465,42 @@ async fn live_sound() {
     hub.stop(None);
     let _ = player.wait();
 }
+
+/// Follow a real window for about 25 seconds. Use a test window of your own with
+/// changing text and a password field:
+/// KULDUR_LIVE_WINDOW="Live test window" cargo test --lib live_window -- --ignored --nocapture
+#[cfg(windows)]
+#[test]
+#[ignore = "needs a test window on the screen"]
+fn live_window() {
+    let title = std::env::var("KULDUR_LIVE_WINDOW").unwrap();
+    let screen = crate::desktop::screen();
+    let window = screen.windows().unwrap().into_iter().find(|w| w.title == title).expect("the test window");
+    let target = Target::Window(window.id);
+    let (mut watcher, _) = Watcher::new(screen.clone(), target).unwrap();
+    let (mut idle, mut read, mut notes) = (Vec::new(), Vec::new(), 0);
+    for _ in 0..25 {
+        let started = Instant::now();
+        let seen = watcher.tick(started).unwrap();
+        let took = started.elapsed().as_millis();
+        if seen.now.is_some() { &mut read } else { &mut idle }.push(took);
+        if let Some(note) = seen.note {
+            notes += 1;
+            println!("{note}  (look at the picture: {})", seen.want_look);
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    println!("unchanged: {idle:?} ms\nchanged and read: {read:?} ms");
+    assert!(notes >= 2);
+
+    let fields = screen.passwords(window.id).unwrap();
+    assert!(!fields.is_empty(), "the test window has a password field");
+    let started = Instant::now();
+    let jpeg = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, picture(screen.as_ref(), target).unwrap()).unwrap();
+    println!("picture for the vision model: {} KB in {} ms", jpeg.len() / 1024, started.elapsed().as_millis());
+    let image = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+    let scale = f64::from(image.width()) / f64::from(window.rect.right - window.rect.left);
+    let middle = |a: i32, b: i32, from: i32| (f64::from((a + b) / 2 - from) * scale) as u32;
+    let pixel = image.get_pixel(middle(fields[0].left, fields[0].right, window.rect.left), middle(fields[0].top, fields[0].bottom, window.rect.top));
+    assert!(pixel.0.iter().all(|v| *v < 30), "the password field is black, not {pixel:?}");
+}
