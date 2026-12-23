@@ -1727,6 +1727,46 @@ mod tests {
         shutdown().await;
     }
 
+    /// How long real pages take. Run by hand: cargo test --lib live_timings -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn live_timings() {
+        let tmp = tempfile::tempdir().unwrap();
+        // SAFETY: run on its own (--ignored, single test).
+        unsafe {
+            std::env::set_var("KULDUR_BROWSER_PROFILE", tmp.path().join("profile"));
+        }
+        let ws = tmp.path().join("workspace");
+        std::fs::create_dir(&ws).unwrap();
+        let sandbox = Sandbox::new(ws.clone(), vec![ws], vec![], true, None, None).unwrap();
+        let mut state = TurnState::default();
+        let mut yes = |_: &str, _: &str, _: bool| true;
+        for (name, args) in live_timing_steps() {
+            let started = std::time::Instant::now();
+            let out = run(name, &args, &sandbox, None, Some(&mut yes), &mut state).await.result;
+            println!("TIME {:>6} ms {:>5} chars {name} {args} {}", started.elapsed().as_millis(), out.chars().count(),
+                if out.starts_with("ERROR") { out.as_str() } else { "" });
+        }
+        shutdown().await;
+    }
+
+    fn live_timing_steps() -> Vec<(&'static str, Value)> {
+        let open = |url: &str| ("browser_open", json!({"url": url}));
+        vec![
+            open("https://example.com/"),
+            open("https://en.wikipedia.org/wiki/Wolf"),
+            open("https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html"),
+            open("https://news.ycombinator.com/"),
+            open("https://github.com/rust-lang/rust"),
+            open("https://www.bbc.com/news"),
+            ("browser_read", json!({})),
+            ("browser_search", json!({"query": "rust ownership explained"})),
+            ("browser_open", json!({"link": 1})),
+            ("browser_open", json!({"url": "https://en.wikipedia.org/wiki/Wolf"})),
+            ("browser_click", json!({"text": "Ecology"})),
+        ]
+    }
+
     #[test]
     fn takeover_marks_page_stale_on_resume() {
         set_takeover(true);
