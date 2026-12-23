@@ -85,26 +85,27 @@ impl Whisper {
 /// next one is started as soon as one is used, and nobody waits for the model.
 pub struct Warm {
     whisper: Whisper,
-    language: String,
+    language: Language,
     ready: Option<tokio::process::Child>,
 }
 
 impl Warm {
     pub fn new(whisper: Whisper, language: &str) -> Self {
-        let mut warm = Self { whisper, language: language.into(), ready: None };
+        let mut warm = Self { whisper, language: Language::new(language), ready: None };
         warm.ready = warm.start().ok();
         warm
     }
 
-    fn start(&self) -> Result<tokio::process::Child> {
+    fn start(&mut self) -> Result<tokio::process::Child> {
         let mut command = tokio::process::Command::new(&self.whisper.cli);
         command
             .arg("-m")
             .arg(&self.whisper.model)
             // A window of about 10 seconds instead of 30, and no second guesses:
             // several times less work, for pieces that are never longer.
-            .args(["-f", "-", "-nt", "-np", "-sns", "-nf", "-ac", "512", "-bs", "1", "-bo", "1", "-t", "4", "-l"])
-            .arg(&self.language)
+            // JSON, because sound from standard input is only answered in a named format.
+            .args(["-f", "-", "-oj", "-nt", "-np", "-sns", "-nf", "-ac", "512", "-bs", "1", "-bo", "1", "-t", "4", "-l"])
+            .arg(self.language.next())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
@@ -131,12 +132,64 @@ impl Warm {
             child.wait_with_output().await.context("whisper stopped")
         };
         let output = tokio::time::timeout(Duration::from_secs(30), work).await;
+        let output = output.context("transcription timed out").flatten();
+        let heard = output.as_ref().ok().map(|o| parse_heard(&o.stdout));
+        if let Some((language, text)) = &heard {
+            self.language.heard(language, !text.is_empty());
+        }
         self.ready = self.start().ok();
-        let output = output.context("transcription timed out")??;
+        let output = output?;
         if !output.status.success() {
             bail!("whisper could not read the sound (exit {})", output.status.code().unwrap_or(-1));
         }
-        Ok(String::from_utf8_lossy(&output.stdout).split_whitespace().collect::<Vec<_>>().join(" "))
+        Ok(heard.map(|(_, text)| text).unwrap_or_default())
+    }
+}
+
+/// Language and text of whisper's JSON answer.
+fn parse_heard(output: &[u8]) -> (String, String) {
+    let answer: serde_json::Value = serde_json::from_slice(output)
+        .or_else(|_| serde_json::from_str(&String::from_utf8_lossy(output)))
+        .unwrap_or_default();
+    let language = answer.pointer("/result/language").and_then(|l| l.as_str()).unwrap_or("").to_string();
+    let lines = answer.get("transcription").and_then(|t| t.as_array()).into_iter().flatten();
+    let text: Vec<&str> = lines.filter_map(|l| l.get("text")?.as_str()).flat_map(str::split_whitespace).collect();
+    (language, text.join(" "))
+}
+
+/// Finding out the language takes longer than writing down a short sentence. Once
+/// two pieces agree it is kept, and only checked again now and then.
+struct Language {
+    fixed: Option<String>,
+    last: String,
+    agreed: bool,
+    since: usize,
+    detecting: bool,
+}
+
+impl Language {
+    const CHECK_AFTER: usize = 12;
+
+    fn new(chosen: &str) -> Self {
+        let fixed = (chosen != "auto").then(|| chosen.to_string());
+        Self { fixed, last: String::new(), agreed: false, since: 0, detecting: false }
+    }
+    /// What to tell the next process.
+    fn next(&mut self) -> String {
+        if let Some(fixed) = &self.fixed {
+            return fixed.clone();
+        }
+        self.detecting = !self.agreed || self.since >= Self::CHECK_AFTER;
+        if self.detecting { "auto".into() } else { self.last.clone() }
+    }
+    fn heard(&mut self, language: &str, speech: bool) {
+        self.since += 1;
+        // Music and noise give a random language.
+        if self.detecting && speech && !language.is_empty() {
+            self.agreed = self.last == language;
+            self.last = language.into();
+            self.since = 0;
+        }
     }
 }
 
@@ -197,6 +250,30 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!((lines[0].start, lines[0].end, lines[0].text.as_str()), (0.0, 2.5, "Hello there."));
         assert_eq!((lines[1].start, lines[1].text.as_str()), (3605.25, "Bye."));
+    }
+
+    #[test]
+    fn reads_whispers_json() {
+        let json = br#"{"result":{"language":"en"},"transcription":[{"text":" Hello  there."},{"text":" Bye."}]}"#;
+        assert_eq!(parse_heard(json), ("en".into(), "Hello there. Bye.".into()));
+        assert_eq!(parse_heard(b"broken"), Default::default());
+    }
+
+    #[test]
+    fn looks_for_the_language_only_now_and_then() {
+        let mut language = Language::new("auto");
+        assert_eq!(language.next(), "auto");
+        language.heard("cy", false); // noise says nothing about the language
+        language.next();
+        language.heard("en", true);
+        assert_eq!(language.next(), "auto", "one piece is not enough");
+        language.heard("en", true);
+        let asked: Vec<String> = (0..13).map(|_| { let l = language.next(); if l != "auto" { language.heard("en", true) }; l }).collect();
+        assert_eq!(asked.iter().filter(|l| *l == "en").count(), 12);
+        assert_eq!(asked[12], "auto");
+        language.heard("de", true);
+        assert_eq!(language.next(), "auto", "another language was heard");
+        assert_eq!(Language::new("fr").next(), "fr");
     }
 
     #[test]

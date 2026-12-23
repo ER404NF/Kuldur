@@ -43,6 +43,7 @@
         <span id="project-chip" class="chip" hidden></span>
         <span class="grow"></span>
         <button id="delete-chat" class="icon" type="button" title="Delete chat" aria-label="Delete chat" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13" /></svg></button>
+        <button id="watch-open" class="ghost" type="button" title="Let Kuldur see and listen along" hidden>Live</button>
         <button id="toggle-work" class="ghost" type="button" aria-pressed="false">Activity</button>
       </header>
 
@@ -50,6 +51,12 @@
         <span class="desktop-dot" aria-hidden="true"></span>
         <span id="desktop-label">Kuldur is using your desktop</span>
         <button id="desktop-stop" class="ghost" type="button">Stop</button>
+      </div>
+
+      <div id="watch-bar" class="desktop-bar" role="status" hidden>
+        <span class="desktop-dot" aria-hidden="true"></span>
+        <span id="watch-label"></span>
+        <button id="watch-stop" class="ghost" type="button">Stop</button>
       </div>
 
       <main id="messages" aria-live="polite">
@@ -95,6 +102,7 @@
         <button role="tab" aria-selected="true" data-tab="terminal" type="button">Terminal <span id="terminal-count" class="count"></span></button>
         <button role="tab" aria-selected="false" data-tab="code" type="button">Changes <span id="code-count" class="count"></span></button>
         <button role="tab" aria-selected="false" data-tab="research" type="button">Research <span id="research-count" class="count"></span></button>
+        <button id="watch-tab" role="tab" aria-selected="false" data-tab="watch" type="button" hidden>Live</button>
       </nav>
       <div id="panel-terminal" class="panel" role="tabpanel">
         <p class="empty">Command output appears here while Kuldur works.</p>
@@ -138,6 +146,44 @@
         <div id="browser-program-body" class="browser-program"></div>
         <p class="empty">Searches and opened pages are listed here step by step.</p>
         <div id="research-output"></div>
+      </div>
+      <div id="panel-watch" class="panel" role="tabpanel" hidden>
+        <form id="watch-form" class="watch-form">
+          <p class="note">Kuldur follows along while this is on. Only you can start it. Nothing is saved, and it ends when you close this window.</p>
+          <fieldset>
+            <legend>Listen</legend>
+            <label><input id="watch-computer" type="checkbox" /> Computer sound</label>
+            <label><input id="watch-microphone" type="checkbox" /> Microphone</label>
+            <label class="under"><input id="watch-hands-free" type="checkbox" /> Hands-free: what I say becomes a message</label>
+            <label class="field">Spoken language
+              <select id="watch-language">
+                <option value="">Find out by itself</option>
+                <option value="en">English</option>
+                <option value="de">German</option>
+                <option value="fr">French</option>
+                <option value="es">Spanish</option>
+                <option value="it">Italian</option>
+                <option value="nl">Dutch</option>
+                <option value="pl">Polish</option>
+                <option value="pt">Portuguese</option>
+                <option value="tr">Turkish</option>
+              </select>
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>Watch</legend>
+            <label class="field">Window or screen<select id="watch-target"><option value="">Nothing</option></select></label>
+            <label class="under"><input id="watch-look" type="checkbox" /> Also describe pictures (uses the vision model)</label>
+          </fieldset>
+          <fieldset>
+            <legend>Chat</legend>
+            <label><input id="watch-share" type="checkbox" checked /> Send recent notes with my messages</label>
+            <label><input id="watch-aloud" type="checkbox" /> Read answers aloud</label>
+          </fieldset>
+          <button id="watch-start" class="primary-button" type="submit">Start Live</button>
+        </form>
+        <div id="watch-problems" role="alert"></div>
+        <ol id="watch-captions" class="captions" aria-label="Captions"></ol>
       </div>
     </aside>
   </div>

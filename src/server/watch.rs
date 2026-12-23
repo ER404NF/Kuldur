@@ -219,3 +219,98 @@ async fn session(socket: WebSocket, state: AppState) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tokio_tungstenite::{
+        connect_async,
+        tungstenite::{Message as WsMessage, client::IntoClientRequest},
+    };
+
+    use super::{super::tests::*, *};
+    use crate::model::{ChatResponse, ToolCall};
+
+    fn request(address: SocketAddr, origin: Option<&str>) -> axum::http::Request<()> {
+        let mut request = format!("ws://{address}/ws/live").into_client_request().unwrap();
+        if let Some(origin) = origin {
+            request.headers_mut().insert(ORIGIN, origin.parse().unwrap());
+        }
+        request
+    }
+
+    #[tokio::test]
+    async fn only_kuldurs_own_page_on_this_computer_may_use_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let workspace = tmp.path().join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let (address, server) = start_test_server(workspace, vec![]).await;
+        // A script has no origin, and another site has the wrong one.
+        assert!(connect_async(request(address, None)).await.is_err());
+        assert!(connect_async(request(address, Some("https://example.com"))).await.is_err());
+        let list = reqwest::Client::new().get(format!("http://{address}/api/live/windows")).send().await.unwrap();
+        assert_eq!(list.status().as_u16(), 403);
+        let (mut socket, _) = connect_async(request(address, Some(&format!("http://{address}")))).await.unwrap();
+        let first = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&first).unwrap(), json!({"type":"status","on":false}));
+        // An unknown option is refused rather than ignored.
+        socket.send(WsMessage::Text(r#"{"type":"set","options":{"camera":true}}"#.into())).await.unwrap();
+        assert!(socket.next().await.unwrap().unwrap().into_text().unwrap().contains("invalid message"));
+        server.abort();
+
+        let state = test_state(tmp.path());
+        let mut headers = HeaderMap::new();
+        headers.insert(ORIGIN, "http://127.0.0.1:0".parse().unwrap());
+        let from = |ip: &str| Some(Extension(ConnectInfo(SocketAddr::new(ip.parse().unwrap(), 5000))));
+        assert!(check(&state, &headers, from("127.0.0.1")).is_ok());
+        assert!(check(&state, &headers, from("192.168.1.20")).is_err());
+        assert!(check(&state, &headers, None).is_err());
+    }
+
+    /// Hands-free speech arrives as a chat message; it can never answer an approval.
+    #[tokio::test]
+    async fn a_spoken_yes_does_not_answer_an_approval() {
+        let tmp = tempfile::tempdir().unwrap();
+        let workspace = tmp.path().join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        fs::write(workspace.join("keep.txt"), "keep").unwrap();
+        let script = vec![
+            Ok(ChatResponse {
+                calls: vec![ToolCall { name: "delete_file".into(), arguments: json!({"path":"keep.txt"}) }],
+                ..Default::default()
+            }),
+            Ok(ChatResponse { text: "Not deleted.".into(), ..Default::default() }),
+        ];
+        let (address, server) = start_test_server(workspace.clone(), script).await;
+        let (mut socket, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        let chat = |text: &str| WsMessage::Text(json!({"type":"chat","text":text,"live":true}).to_string().into());
+        socket.send(chat("Delete keep.txt")).await.unwrap();
+        let mut refused = false;
+        let mut id = String::new();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(Ok(WsMessage::Text(text))) = socket.next().await {
+                let event: Value = serde_json::from_str(&text).unwrap();
+                match event["type"].as_str().unwrap() {
+                    "confirm_request" => {
+                        id = event["id"].as_str().unwrap().to_string();
+                        socket.send(chat("Yes, allow it.")).await.unwrap();
+                    }
+                    "error" if !refused => {
+                        assert!(event["message"].as_str().unwrap().contains("already running"));
+                        assert!(workspace.join("keep.txt").exists());
+                        refused = true;
+                        let no = json!({"type":"confirm_response","id":id,"approved":false}).to_string();
+                        socket.send(WsMessage::Text(no.into())).await.unwrap();
+                    }
+                    "done" => break,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert!(refused && workspace.join("keep.txt").exists());
+        server.abort();
+    }
+}

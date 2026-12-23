@@ -438,7 +438,8 @@ async fn live_sound() {
         async fn text(&self, samples: &[i16]) -> Result<String, String> {
             let started = Instant::now();
             let text = self.0.lock().await.transcribe(samples).await.map_err(|e| e.to_string());
-            println!("{:.1} s of sound written down in {} ms", samples.len() as f64 / 16000.0, started.elapsed().as_millis());
+            let loudest = samples.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+            println!("{:.1} s of sound (loudest {loudest}) written down in {} ms: {}", samples.len() as f64 / 16000.0, started.elapsed().as_millis(), text.as_ref().map_or_else(|e| e.clone(), |t| format!("{} letters", t.len())));
             text
         }
     }
@@ -452,6 +453,7 @@ async fn live_sound() {
         .env("KULDUR_LIVE_CLIP", clip)
         .spawn()
         .unwrap();
+    println!("problems: {}", hub.subscribe().0["problems"]);
     let mut missing: Vec<&str> = words.split(';').collect();
     while !missing.is_empty() {
         let caption = next(&mut feed, "caption").await.body;

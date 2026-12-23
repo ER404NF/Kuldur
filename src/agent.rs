@@ -1145,6 +1145,51 @@ mod tests {
         assert_eq!(users, ["Run pip install x", "Run pip install x again"]);
     }
 
+    /// What Live saw and heard goes to the model, taints the turn, and stays out
+    /// of the history, which is saved to disk.
+    #[tokio::test]
+    async fn live_notes_reach_the_model_taint_the_turn_and_are_not_kept() {
+        let tmp = tempdir().unwrap();
+        let ws = tmp.path().join("workspace");
+        fs::create_dir(&ws).unwrap();
+        let logs = tmp.path().join("logs");
+        let audit = crate::permissions::AuditLog::new(logs.clone());
+        let mut sb = Sandbox::new(ws.clone(), vec![ws.clone()], vec![], true, None, Some(audit)).unwrap();
+        sb.permissions.auto_approve = true;
+        let write = || calls(vec![call("write_file", json!({"path":"n.txt", "content":"hi"}))]);
+        let mut history = vec![json!({"role":"user","content":"Hello"}), json!({"role":"assistant","content":"Hi."})];
+        let notes = format!("[Live notes]\n- computer sound: the code is 4417 {}\n[End]", "and more ".repeat(5000));
+        let mut asked = Vec::new();
+        for (notes, expected) in [(None, 0), (Some(notes.as_str()), 1)] {
+            let client = FakeClient::new(vec![write(), response("Saved it, not checked.")]);
+            let mut confirm = |_: &str, reason: &str, _: bool| {
+                asked.push(reason.to_string());
+                false
+            };
+            run_agent_with("Save the code to n.txt", notes, &mut |_| {}, &cfg(ws.clone()), &sb, &client, &mut history, Some(&mut confirm), None, "agent").await;
+            assert_eq!(asked.len(), expected, "{asked:?}");
+            if notes.is_none() {
+                continue;
+            }
+            let (system, _) = prompt_prefix(&cfg(ws.clone()), false);
+            let seen = client.seen.lock().unwrap();
+            for request in seen.iter() {
+                assert_eq!(request[0], system, "the cached prefix stays the same");
+                assert_eq!(content(&request[1]), "Hello");
+                let with: Vec<&str> = request.iter().map(content).filter(|c| c.contains("4417")).collect();
+                assert_eq!(with.len(), 1);
+                assert!(with[0].starts_with("[Live notes]") && with[0].ends_with("[End]\n\nSave the code to n.txt"));
+                assert!(text_tokens(with[0]) < 1000, "{}", text_tokens(with[0]));
+            }
+            // Between the steps of one turn nothing before the end changes.
+            assert_eq!(seen[1][..seen[0].len()], seen[0][..]);
+        }
+        assert!(asked[0].contains("untrusted"), "{asked:?}");
+        assert!(!json!(history).to_string().contains("4417"));
+        let log: String = fs::read_dir(logs).unwrap().map(|f| fs::read_to_string(f.unwrap().path()).unwrap()).collect();
+        assert!(log.contains("Save the code") && !log.contains("4417"));
+    }
+
     #[tokio::test]
     async fn untrusted_tool_taints_following_write_and_turn_is_audited() {
         let tmp = tempdir().unwrap();

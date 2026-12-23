@@ -1016,7 +1016,7 @@ mod tests {
         }
     }
 
-    async fn start_test_server(
+    pub(super) async fn start_test_server(
         workspace: PathBuf,
         script: Vec<Result<ChatResponse, ModelError>>,
     ) -> (SocketAddr, JoinHandle<()>) {

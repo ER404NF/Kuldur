@@ -288,7 +288,8 @@
 
   function selectTab(name) {
     $$("#tabs button").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.tab === name)));
-    ["terminal", "code", "research"].forEach((view) => ($(`#panel-${view}`).hidden = view !== name));
+    ["terminal", "code", "research", "watch"].forEach((view) => ($(`#panel-${view}`).hidden = view !== name));
+    if (name === "watch") listWindows();
     if (name === "research") {
       syncBrowser();
       paintFrame();
@@ -404,6 +405,7 @@
         break;
       case "done":
         if (event.reason === "cancelled") addMessage("activity", "Interrupted");
+        else readAloud(state.assistant?.source);
         setRunning(false);
         refreshLibrary();
         refreshUsage();
@@ -796,9 +798,10 @@
   }
 
   let submitting = false;
-  const submit = guard(async () => {
-    const words = input.value.trim();
-    const items = attached();
+  // `spoken` is a hands-free sentence; the draft in the box stays as it is.
+  const submit = guard(async (spoken = "") => {
+    const words = spoken || input.value.trim();
+    const items = spoken ? [] : attached();
     if (state.running && (words || items.length)) {
       toast("Kuldur is busy with another message. Press Esc to interrupt it first.");
       return;
@@ -813,8 +816,9 @@
         delete drafts[previous];
         localStorage.setItem("kuldur-drafts", JSON.stringify(drafts));
         saveDraft();
+        const files = waiting.get(previous) || [];
         waiting.delete(previous);
-        waiting.set(state.chatId, items);
+        waiting.set(state.chatId, files);
       }
       const chatId = state.chatId;
       let text = words;
@@ -824,13 +828,16 @@
         text = `${words || `What is in ${items.map((item) => item.file.name).join(", ")}?`}${ATTACHED}\n${paths.map((path) => `- ${path}`).join("\n")}`;
       }
       state.assistant = null;
-      if (send({ type: "chat", text, role: "agent", chat_id: state.chatId, model: $("#model-pick").hidden ? undefined : $("#model-pick").value })) {
+      if (send({ type: "chat", text, role: "agent", chat_id: state.chatId, model: $("#model-pick").hidden ? undefined : $("#model-pick").value, live: watching.on && $("#watch-share").checked })) {
+        hush();
         state.runChatId = state.chatId;
         addMessage("user", text);
-        input.value = "";
-        saveDraft();
-        waiting.delete(state.chatId);
-        renderAttachments();
+        if (!spoken) {
+          input.value = "";
+          saveDraft();
+          waiting.delete(state.chatId);
+          renderAttachments();
+        }
         setRunning(true);
         resizeInput();
         refreshLibrary();
@@ -1814,6 +1821,169 @@
     if (on) liveScreen.focus();
     window.setTimeout(guard(syncBrowser), 150);
   }));
+
+  // ------------------------------------------------------------ live: seeing and listening
+
+  const watching = { socket: null, on: false, status: null };
+  const watchFields = { computer: "#watch-computer", microphone: "#watch-microphone", hands_free: "#watch-hands-free", look: "#watch-look" };
+  const watchSend = (message) => {
+    if (watching.socket?.readyState !== WebSocket.OPEN) return toast("Kuldur is not connected.");
+    watching.socket.send(JSON.stringify(message));
+  };
+
+  function watchOptions() {
+    const options = Object.fromEntries(Object.entries(watchFields).map(([name, field]) => [name, $(field).checked]));
+    const target = $("#watch-target").value;
+    options.watch = target ? JSON.parse(target) : null;
+    return { type: "set", options, language: $("#watch-language").value };
+  }
+
+  // The switches always show what is really on.
+  function showWatching(status) {
+    watching.on = status.on;
+    watching.status = status;
+    const { options, mine } = status;
+    const heard = [options?.computer && "computer sound", options?.microphone && (options.hands_free ? "your microphone (hands-free)" : "your microphone")].filter(Boolean);
+    const parts = [heard.length && `hearing ${heard.join(" and ")}`, status.watching && `watching ${status.watching}`].filter(Boolean);
+    $("#watch-label").textContent = status.on ? `Live: ${parts.join(", ")}${mine ? "" : " (started in another window)"}` : "";
+    $("#watch-bar").hidden = !status.on;
+    $("#watch-open").setAttribute("aria-pressed", String(status.on));
+    // Begins with "Kuldur - " so Kuldur still recognises its own window.
+    document.title = status.on ? "Kuldur - Live is on" : "Kuldur";
+    if (status.on) {
+      Object.entries(watchFields).forEach(([name, field]) => ($(field).checked = options[name]));
+      const target = options.watch ? JSON.stringify(options.watch) : "";
+      const choice = $("#watch-target");
+      if (target && ![...choice.options].some((o) => o.value === target)) choice.append(new Option(status.watching, target));
+      choice.value = target;
+    } else {
+      hush();
+      $("#watch-captions").textContent = "";
+    }
+    $("#watch-start").textContent = status.on ? "Stop Live" : "Start Live";
+    $$("#watch-form input, #watch-form select").forEach((field) => (field.disabled = status.on && !mine));
+    linkFields();
+    $("#watch-problems").replaceChildren(...Object.values(status.problems || {}).map((text) => el("p", "error-text", text)));
+  }
+
+  function linkFields() {
+    if (watching.on && !watching.status.mine) return;
+    $("#watch-hands-free").disabled = !$("#watch-microphone").checked;
+    $("#watch-look").disabled = !$("#watch-target").value;
+    if (!$("#watch-microphone").checked) $("#watch-hands-free").checked = false;
+    if (!$("#watch-target").value) $("#watch-look").checked = false;
+  }
+
+  function addCaption(source, text, note = "") {
+    const list = $("#watch-captions");
+    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+    const line = el("li");
+    line.dataset.source = source;
+    const names = { computer: "Computer", microphone: "Microphone", screen: "Screen", picture: "Picture" };
+    line.append(el("span", "who", `${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })} ${names[source] || source}`), el("span", "", text));
+    if (note) line.append(el("span", "who", note));
+    list.append(line);
+    while (list.childElementCount > 200) list.firstElementChild.remove();
+    if (atEnd) list.scrollTop = list.scrollHeight;
+  }
+
+  function onWatchMessage(message) {
+    if (message.type === "status") showWatching(message);
+    else if (message.type === "caption" || message.type === "seen") addCaption(message.source, message.text);
+    else if (message.type === "unsent") addCaption("microphone", message.text, `Not sent: ${message.reason}.`);
+    else if (message.type === "say") {
+      // An open approval is only ever answered with a click.
+      if (state.running || state.approvals.size) addCaption("microphone", message.text, "Not sent: Kuldur was still working.");
+      else submit(message.text);
+    } else if (message.type === "error") {
+      toast(message.message);
+      if (watching.status) showWatching(watching.status);
+    }
+  }
+
+  // Live follows the computer Kuldur runs on, so it is only offered there.
+  function connectWatch() {
+    if (!["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname)) return;
+    $("#watch-open").hidden = false;
+    $("#watch-tab").hidden = false;
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(`${protocol}//${window.location.host}/ws/live`);
+    watching.socket = socket;
+    socket.addEventListener("message", (event) => onWatchMessage(JSON.parse(event.data)));
+    socket.addEventListener("close", () => {
+      showWatching({ on: false });
+      window.setTimeout(connectWatch, 1500);
+    });
+  }
+
+  const listWindows = guard(async () => {
+    const found = await api("/api/live/windows");
+    if (!found.available) {
+      $("#watch-problems").replaceChildren(el("p", "note", found.why));
+      $("#watch-start").disabled = true;
+      return;
+    }
+    if (!found.voice) ["#watch-computer", "#watch-microphone"].forEach((field) => {
+      $(field).disabled = true;
+      $(field).parentElement.title = "Needs whisper-cli and ggml-base.bin in tools/whisper";
+    });
+    const choice = $("#watch-target");
+    const chosen = choice.value;
+    const name = (w) => `${w.program}: ${w.title}${w.minimized ? " (minimized)" : ""}`;
+    choice.replaceChildren(
+      new Option("Nothing", ""),
+      new Option("The main screen", JSON.stringify({ screen: 0 })),
+      ...found.windows.map((w) => new Option(name(w), JSON.stringify({ window: w.id }))),
+    );
+    choice.value = chosen;
+    if (choice.selectedIndex < 0) choice.value = "";
+    linkFields();
+  });
+
+  // Only voices on this computer: some browsers offer voices that send the text away.
+  function readAloud(text) {
+    if (!text || !watching.on || !watching.status.mine || !$("#watch-aloud").checked) return;
+    const voices = window.speechSynthesis?.getVoices().filter((v) => v.localService) || [];
+    const language = $("#watch-language").value || navigator.language.slice(0, 2);
+    const voice = voices.find((v) => v.lang.startsWith(language)) || voices[0];
+    if (!voice) return toast("This browser has no voice of its own to read aloud.");
+    const plain = text.replace(/```[\s\S]*?```/g, " (code) ").replace(/https?:\S+/g, " (link) ").replace(/[*_`#>|]/g, "").slice(0, 1500);
+    const speech = new SpeechSynthesisUtterance(plain);
+    speech.voice = voice;
+    speech.lang = voice.lang;
+    const finish = () => window.setTimeout(() => !window.speechSynthesis.speaking && watching.on && watchSend({ type: "speaking", on: false }), 400);
+    speech.addEventListener("end", finish);
+    speech.addEventListener("error", finish);
+    // Told first, so Kuldur does not take its own voice for yours.
+    watchSend({ type: "speaking", on: true });
+    window.speechSynthesis.speak(speech);
+  }
+
+  function hush() {
+    window.speechSynthesis?.cancel();
+  }
+
+  $("#watch-open").addEventListener("click", () => {
+    openWork(true);
+    selectTab("watch");
+  });
+  $("#watch-stop").addEventListener("click", () => watchSend({ type: "stop" }));
+  $("#watch-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (watching.on) return watchSend({ type: "stop" });
+    const request = watchOptions();
+    if (!request.options.computer && !request.options.microphone && !request.options.watch) return toast("Choose what Kuldur should hear or watch.");
+    watchSend(request);
+  });
+  [...Object.values(watchFields), "#watch-target", "#watch-language"].forEach((field) =>
+    $(field).addEventListener("change", () => {
+      linkFields();
+      if (watching.on) watchSend(watchOptions());
+    }),
+  );
+  $("#watch-target").addEventListener("pointerenter", () => listWindows());
+  $("#watch-aloud").addEventListener("change", (event) => !event.target.checked && hush());
+  connectWatch();
 
   const theme = $("#theme");
   theme.value = localStorage.getItem("kuldur-theme") || "system";

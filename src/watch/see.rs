@@ -134,7 +134,7 @@ fn news(old: &[String], new: &[String]) -> String {
         if same >= 20 {
             // Back to the start of the word.
             let start: Vec<char> = line.chars().take(same).collect();
-            let word = start.iter().rposition(|c| *c == ' ').map_or(0, |p| p + 1);
+            let word = if line.chars().nth(same) == Some(' ') { same + 1 } else { start.iter().rposition(|c| *c == ' ').map_or(0, |p| p + 1) };
             let end: String = line.chars().skip(word).collect();
             if end.chars().any(char::is_alphabetic) {
                 parts.push(format!("...{end}"));
