@@ -44,6 +44,12 @@ pub enum Event {
     },
     /// Speed of one model reply: time to first token, tokens per second, cache use.
     ModelStats(crate::model::ModelStats),
+    /// Kuldur is at one of the owner's programs. `state`: "looking", "using" or
+    /// "paused" (the owner is using the mouse or keyboard). Ends with `Done`.
+    Desktop {
+        state: String,
+        program: String,
+    },
     /// Kuldur stepped in: "empty", "malformed", "cut_off", "unverified",
     /// "unfinished_plan" or "history_condensed".
     Recovery {

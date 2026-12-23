@@ -203,6 +203,7 @@ impl Sandbox {
                 git: Level::Allow,
                 web: Level::Ask,
                 downloads: Level::Ask,
+                desktop: Level::Off,
                 auto_approve: false,
                 protected: Vec::new(),
                 source: PathBuf::new(),
@@ -411,6 +412,12 @@ impl Sandbox {
         if inline_delete.is_match(command) {
             return Verdict::confirm("inline code that deletes files (bypasses the Recycle Bin)");
         }
+        // Mouse, keyboard and screen access belong to the desktop tools, which
+        // have their own permission and refusals.
+        let desktop = Regex::new(r"(?i)\bsendkeys\b|\bsendinput\b|\bmouse_event\b|\bkeybd_event\b|\bsetcursorpos\b|\bappactivate\b|\buiautomationclient\b|\bcopyfromscreen\b|\bpyautogui\b|\bpywinauto\b|\bpynput\b|\bautohotkey\b|\bxdotool\b|\bcliclick\b").unwrap();
+        if desktop.is_match(command) {
+            return Verdict::human("controls the mouse, keyboard or screen from the terminal");
+        }
         if self.confirm_risky {
             for (name, rx) in &self.risky {
                 if names_program(rx, command) {
@@ -614,6 +621,34 @@ impl Sandbox {
 
     pub fn web_verdict_denied(&self, reason: &str) -> Verdict {
         Verdict::deny(reason)
+    }
+
+    /// Decision for seeing or using one of the owner's programs. The owner
+    /// answers once per program and job; `auto_approve` never answers for them.
+    /// `key` identifies the program, `program` is its name for the owner.
+    pub fn desktop_verdict(&self, key: &str, program: &str, state: &TurnState) -> Verdict {
+        let question = || Verdict::human(format!("Kuldur wants to see and use {program} until this job is done"));
+        match self.permissions.desktop {
+            Level::Off => Verdict::deny("desktop control is turned off. Only the owner can turn it on, in Settings > Permissions"),
+            _ if state.desktop.approved.contains(key) => Verdict::allow(),
+            Level::Ask => question(),
+            // Text from the web, a file or another program could be steering this.
+            Level::Allow if state.desktop.influenced(key) => question(),
+            Level::Allow => Verdict::allow(),
+        }
+    }
+
+    /// Whether text on the screen or text to type names Kuldur's own files, so a
+    /// program's Open or Save window cannot be used to change them.
+    pub fn mentions_own_files(&self, text: &str) -> bool {
+        let text = text.to_ascii_lowercase().replace('/', "\\");
+        text.contains("permissions.yaml")
+            || self.permissions.protected.iter().any(|path| {
+                let name = path.to_string_lossy().to_ascii_lowercase().replace('/', "\\");
+                text.match_indices(&name).any(|(at, _)| {
+                    !text[at + name.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-')
+                })
+            })
     }
 
     pub fn authorize(

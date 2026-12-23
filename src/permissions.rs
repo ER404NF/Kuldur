@@ -95,6 +95,8 @@ impl std::fmt::Display for FileOp {
 pub struct TurnState {
     pub declined: bool,
     pub tainted: bool,
+    /// Desktop programs the owner approved for this job, and what was seen there.
+    pub desktop: crate::desktop::Job,
 }
 
 #[derive(Debug, Clone)]
@@ -104,6 +106,8 @@ pub struct Permissions {
     pub git: Level,
     pub web: Level,
     pub downloads: Level,
+    /// Seeing and using the owner's programs. Off unless the owner turns it on.
+    pub desktop: Level,
     pub auto_approve: bool,
     pub protected: Vec<PathBuf>,
     pub source: PathBuf,
@@ -226,6 +230,7 @@ impl Permissions {
             git: area("git", Level::Allow)?,
             web: area("web", Level::Ask)?,
             downloads: area("downloads", Level::Ask)?,
+            desktop: area("desktop", Level::Off)?,
             auto_approve: yaml_get(top, "auto_approve")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
@@ -272,8 +277,8 @@ impl Permissions {
         let mut lines = vec![
             format!("auto_approve: {}", self.auto_approve),
             format!(
-                "terminal: {:?}   git: {:?}   web: {:?}   downloads: {:?}",
-                self.terminal, self.git, self.web, self.downloads
+                "terminal: {:?}   git: {:?}   web: {:?}   downloads: {:?}   desktop: {:?}",
+                self.terminal, self.git, self.web, self.downloads, self.desktop
             ),
             "folders:".into(),
         ];
@@ -411,6 +416,7 @@ mod tests {
         let (_tmp, root, workspace, file) = layout();
         let perms = Permissions::load(&file, &root, &workspace, &[]).unwrap();
         assert!(!perms.auto_approve);
+        assert_eq!(perms.desktop, Level::Off);
         assert_eq!(
             perms.folder_for(&workspace.join("x")).unwrap().delete,
             Level::Ask
@@ -434,6 +440,8 @@ mod tests {
             Level::Allow
         );
         assert_eq!(perms.git, Level::Ask);
+        // A file written before desktop control existed must not switch it on.
+        assert_eq!(perms.desktop, Level::Off);
     }
 
     #[test]

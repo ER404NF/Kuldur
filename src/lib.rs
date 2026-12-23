@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod browser;
 pub mod config;
+pub mod desktop;
 pub mod documents;
 pub mod events;
 pub mod factory;
