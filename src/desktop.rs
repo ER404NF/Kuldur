@@ -596,5 +596,9 @@ impl Job {
     }
 }
 
+// Compiled here too, so the answer other systems give is checked on Windows.
+#[cfg(all(test, windows))]
+#[path = "desktop/other.rs"]
+mod other;
 #[cfg(test)]
 mod tests;

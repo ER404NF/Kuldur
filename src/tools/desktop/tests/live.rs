@@ -66,10 +66,10 @@ fn testbed() {
         add(w!("BUTTON"), w!("Remember"), BS_AUTOCHECKBOX, 100, 3);
         add(w!("STATIC"), w!("Nothing saved"), 0, 140, 4);
         // Never outlive a test that crashed.
-        SetTimer(Some(window), 1, 90_000, None);
+        SetTimer(Some(window), 777, 90_000, None);
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
-            if message.message == WM_TIMER && message.wParam.0 == 1 {
+            if message.message == WM_TIMER && message.hwnd == window && message.wParam.0 == 777 {
                 break;
             }
             let _ = TranslateMessage(&message);
@@ -115,6 +115,8 @@ impl Live {
         for _ in 0..100 {
             let open = desktop::screen().windows().unwrap();
             if open.iter().any(|w| w.title == format!("Testbed {role}")) {
+                // The controls come a moment after the window.
+                tokio::time::sleep(Duration::from_millis(500)).await;
                 return live;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -224,6 +226,7 @@ async fn real_window_action_ends_on_owner_input_and_on_stop() {
     let window = desktop::screen().windows().unwrap().into_iter().find(|w| w.title == "Testbed main").unwrap();
     let typed = || desktop::screen().read(window.id).unwrap().controls.into_iter().find(|c| c.kind == "text field").unwrap();
     let after_stop = typed();
+    println!("typed {} characters before Stop", after_stop.value.len());
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(typed(), after_stop, "typing went on after Stop");
 }
@@ -250,6 +253,27 @@ async fn real_window_with_a_password_is_refused() {
     let guard = Arc::new(Guard::new(owner));
     let why = screen.act(&window, &Input::Type(Some(place), "x".into()), &guard).unwrap_err();
     assert!(why.contains("password field"), "{why}");
+}
+
+/// Starts Character Map, looks at it and ends it, unless the owner has it open.
+#[tokio::test]
+#[ignore = "opens a program"]
+async fn real_window_of_a_started_program() {
+    let screen = desktop::screen();
+    let open = || desktop::screen().windows().unwrap().into_iter().find(|w| w.file() == "charmap.exe");
+    assert!(open().is_none(), "Character Map is already open");
+    let entry = screen.find_app("Character Map").unwrap();
+    let mut live = Live { bench: bench(Level::Ask) };
+    let out = live.act(json!({"action":"open", "text":entry.name})).await;
+    let window = open();
+    let page = live.call("desktop_look", json!({"window":"character map"})).await;
+    if let Some(window) = window {
+        let _ = Command::new("taskkill").args(["/PID", &window.pid.to_string()]).output();
+    }
+    println!("{page}");
+    assert!(out.contains("opened: w"), "{out}");
+    assert!(page.contains("dropdown"), "{page}");
+    assert_eq!(live.bench.asked.len(), 1, "{:?}", live.bench.asked);
 }
 
 /// Looks at the Start menu list only; opens nothing.

@@ -481,6 +481,7 @@ struct Reader<'a> {
     visits: usize,
     page: Page,
     elements: HashMap<Vec<i32>, IUIAutomationElement>,
+    problem: Option<String>,
 }
 
 impl Reader<'_> {
@@ -517,8 +518,12 @@ impl Reader<'_> {
             return;
         }
         unsafe {
-            let Ok(children) = element.FindAllBuildCache(TreeScope_Children, &self.worker.everything, &self.worker.cache) else {
-                return;
+            let children = match element.FindAllBuildCache(TreeScope_Children, &self.worker.everything, &self.worker.cache) {
+                Ok(children) => children,
+                Err(error) => {
+                    self.problem.get_or_insert_with(|| text_error(error));
+                    return;
+                }
             };
             for at in 0..children.Length().unwrap_or(0) {
                 if let Ok(child) = children.GetElement(at) {
@@ -550,15 +555,15 @@ impl Worker {
             visits: 0,
             page: Page::default(),
             elements: HashMap::new(),
+            problem: None,
         };
-        let mut problem = None;
         for root in roots {
             match unsafe { reader.worker.automation.ElementFromHandleBuildCache(root, &reader.worker.cache) } {
                 Ok(element) => reader.walk(&element, "", 0),
-                Err(error) => problem = Some(text_error(error)),
+                Err(error) => reader.problem = Some(text_error(error)),
             }
         }
-        let Reader { page, elements, .. } = reader;
+        let Reader { page, elements, problem, .. } = reader;
         if page.controls.is_empty()
             && let Some(problem) = problem
         {
@@ -821,6 +826,13 @@ fn button(right: bool, up: bool) -> INPUT {
     mouse(0, 0, 0, flags)
 }
 
+/// The window part that has the keyboard, in whichever program is in front.
+fn focused_field() -> isize {
+    let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    let _ = unsafe { GetGUIThreadInfo(0, &mut info) };
+    handle_id(info.hwndFocus)
+}
+
 fn cursor() -> (i32, i32) {
     let mut point = POINT::default();
     let _ = unsafe { GetCursorPos(&mut point) };
@@ -1008,9 +1020,19 @@ impl Hands<'_> {
 
     fn type_text(&mut self, text: &str) -> Result<(), String> {
         let total = text.chars().count();
+        // Asking the program about its field is slow, so between characters only
+        // ask again when the cursor may have moved. The window is checked always.
+        let mut field = None;
         for (done, c) in text.chars().enumerate() {
             let part = |why: String| if done == 0 { why } else { format!("{why} ({done} of {total} characters were typed)") };
-            self.ready_to_type().map_err(part)?;
+            let now = focused_field();
+            if field != Some(now) || done % 16 == 0 {
+                self.ready_to_type().map_err(part)?;
+            } else {
+                self.ready().map_err(part)?;
+            }
+            // Enter and Tab can move on to another field.
+            field = (!matches!(c, '\n' | '\t')).then_some(now);
             let inputs: Vec<INPUT> = match c {
                 '\n' => vec![key(VK_RETURN.0, 0, false), key(VK_RETURN.0, 0, true)],
                 '\t' => vec![key(VK_TAB.0, 0, false), key(VK_TAB.0, 0, true)],

@@ -77,6 +77,9 @@ pub async fn run(
     confirm: Option<&mut ConfirmFn<'_>>,
     state: &mut TurnState,
 ) -> ToolOutcome {
+    if sandbox.permissions.desktop != Level::Off && !desktop::AVAILABLE {
+        return ToolOutcome::denied(desktop::UNAVAILABLE);
+    }
     run_on(desktop::screen(), name, args, sandbox, emit, confirm, state).await
 }
 
@@ -189,7 +192,7 @@ impl Call<'_, '_, '_> {
         for window in windows {
             let rule = access(window);
             // The taskbar and other parts of Windows itself are only noise.
-            if matches!(rule, Access::Refused(_)) && window.title.is_empty() {
+            if matches!(rule, Access::Refused(_)) && (window.title.is_empty() || window.class == "Progman") {
                 continue;
             }
             let known = self.sandbox.permissions.desktop == Level::Allow || self.state.desktop.approved.contains(window.key());

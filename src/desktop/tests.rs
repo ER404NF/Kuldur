@@ -153,6 +153,23 @@ fn screen_pictures_leave_out_programs_that_are_off_limits() {
     assert!(!frame.jpeg(100).unwrap().is_empty());
 }
 
+#[cfg(windows)]
+#[test]
+fn other_systems_say_it_is_not_available() {
+    let screen: &dyn Screen = &other::Native;
+    let guard = Arc::new(Guard::new(Arc::default()));
+    let answers = [
+        screen.windows().err(),
+        screen.read(1).err(),
+        screen.capture(Area::Monitor(0)).err(),
+        screen.find_app("x").err(),
+        screen.open(&App::default(), &guard).err(),
+        screen.act(&Window::default(), &Input::Focus, &guard).err(),
+        screen.watch_owner().err(),
+    ];
+    assert!(answers.iter().all(|a| a.as_deref() == Some(UNAVAILABLE)));
+}
+
 #[test]
 fn guard_ends_on_stop_and_on_the_owners_hand() {
     let owner = Arc::new(Owner::default());
