@@ -1185,6 +1185,10 @@ impl Screen for Native {
         })
     }
 
+    fn all_windows(&self) -> Result<Vec<Window>, String> {
+        on_worker(|_| Ok(top_windows().into_iter().filter(|w| !window_rect(*w).is_empty()).map(describe).collect()))
+    }
+
     fn read(&self, window: isize) -> Result<Page, String> {
         on_worker(move |worker| worker.read(window))
     }

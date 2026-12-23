@@ -129,7 +129,8 @@ The updater repository is embedded by CI from `github.repository`. A local build
 11. Live is off at every start, only the owner's interface starts it, and it ends with its
     window. No sound, picture or timeline reaches the disk or the audit log. Notes from it
     taint the turn, speech never answers an approval, and windows that desktop control
-    refuses are skipped or blacked out.
+    refuses are skipped or blacked out. Pictures are checked against
+    `all_windows`, because blocked pop-ups may have no title.
 
 There is no git remote yet, so the only copy is on this laptop.
 

@@ -183,6 +183,21 @@ impl Frame {
         }
     }
 
+    /// Paint everything black that lies in none of the `windows`: the desktop itself.
+    fn hide_outside(&mut self, windows: &[Rect]) {
+        let (left, width) = (self.rect.left, self.width as usize);
+        for (row, line) in self.rgb.chunks_exact_mut(width.max(1) * 3).enumerate() {
+            let y = self.rect.top + row as i32;
+            let mut inside = vec![false; width];
+            for rect in windows.iter().filter(|r| (r.top..r.bottom).contains(&y)) {
+                let clamp = |x: i32| (x - left).clamp(0, width as i32) as usize;
+                let (from, to) = (clamp(rect.left), clamp(rect.right));
+                inside[from..to.max(from)].fill(true);
+            }
+            line.as_chunks_mut::<3>().0.iter_mut().zip(inside).filter(|(_, inside)| !inside).for_each(|(pixel, _)| pixel.fill(0));
+        }
+    }
+
     /// The picture as JPEG, made smaller when a side is longer than `max_side`.
     pub fn jpeg(&self, max_side: u32) -> Result<Vec<u8>, String> {
         let image = image::RgbImage::from_raw(self.width, self.height, self.rgb.clone()).ok_or("the picture is damaged")?;
@@ -306,6 +321,11 @@ impl Guard {
 pub trait Screen: Send + Sync {
     /// Visible program windows, front to back.
     fn windows(&self) -> Result<Vec<Window>, String>;
+    /// Everything on the screen, also pop-ups and bars without a title. For
+    /// deciding what a picture may not show.
+    fn all_windows(&self) -> Result<Vec<Window>, String> {
+        self.windows()
+    }
     fn read(&self, window: isize) -> Result<Page, String>;
     fn capture(&self, area: Area) -> Result<Frame, String>;
     /// Where a window has password fields. Fails when that cannot be known.
@@ -330,15 +350,25 @@ pub fn capture(screen: &dyn Screen, area: Area) -> Result<Frame, String> {
         // Windows draws only the window itself, not what lies on top of it.
         return screen.capture(area);
     }
-    let hidden = |windows: Vec<Window>| {
-        windows.into_iter().filter(|w| !w.minimized && matches!(access(w), Access::Refused(_))).map(|w| w.rect).collect::<Vec<_>>()
-    };
     // Before and after, in case one is opened or moved in between.
-    let before = hidden(screen.windows()?);
+    let before = screen.all_windows()?;
     let mut frame = screen.capture(area)?;
-    frame.hide(&before);
-    frame.hide(&hidden(screen.windows()?));
+    for windows in [before, screen.all_windows()?] {
+        // The desktop is a window behind all others and as large as all monitors,
+        // so only the parts of it that nothing covers are painted.
+        let (desktop, windows): (Vec<_>, Vec<_>) = windows.into_iter().filter(|w| !w.minimized).partition(is_background);
+        if !desktop.is_empty() {
+            frame.hide_outside(&windows.iter().map(|w| w.rect).collect::<Vec<_>>());
+        }
+        let refused = windows.iter().filter(|w| matches!(access(w), Access::Refused(_)));
+        frame.hide(&refused.map(|w| w.rect).collect::<Vec<_>>());
+    }
     Ok(frame)
+}
+
+/// The desktop with its icons. Only Windows' own counts, not a program using the name.
+fn is_background(window: &Window) -> bool {
+    matches!(window.class.as_str(), "Progman" | "WorkerW") && stem(window.file()).eq_ignore_ascii_case("explorer")
 }
 
 // ---------------------------------------------------------------- off limits

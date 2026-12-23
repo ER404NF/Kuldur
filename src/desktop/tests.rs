@@ -153,6 +153,49 @@ fn screen_pictures_leave_out_programs_that_are_off_limits() {
     assert!(!frame.jpeg(100).unwrap().is_empty());
 }
 
+fn shown(windows: Vec<Window>) -> Vec<bool> {
+    capture(&Painted(windows), Area::Monitor(0)).unwrap().rgb.chunks(3).map(|p| p[0] != 0).collect()
+}
+
+/// The desktop is a refused window behind all others: only what nothing covers is black.
+#[test]
+fn the_desktop_behind_the_windows_does_not_black_out_everything() {
+    let mut desktop = window("c:\\windows\\explorer.exe", "Progman", "Program Manager");
+    desktop.rect = Rect { left: -1920, top: 0, right: 1920, bottom: 1080 };
+    let mut notes = window("c:\\x\\notepad.exe", "Any", "Notes");
+    notes.rect = Rect { left: 0, top: 0, right: 12, bottom: 99 };
+    let mut vault = window("c:\\x\\bitwarden.exe", "Any", "");
+    vault.rect = Rect { left: 11, top: 1, right: 13, bottom: 2 };
+    assert_eq!(shown(vec![desktop.clone()]), [false; 8]);
+    assert_eq!(shown(vec![notes.clone(), desktop.clone()]), [true, true, false, false, true, true, false, false]);
+    assert_eq!(shown(vec![vault, notes, desktop.clone()]), [true, true, false, false, true, false, false, false]);
+    // Another program cannot pass for the desktop.
+    desktop.path = "c:\\x\\bitwarden.exe".into();
+    assert_eq!(shown(vec![desktop]), [false; 8]);
+}
+
+/// Prints and saves nothing of what is on the screen, only how much is black.
+#[cfg(windows)]
+#[test]
+#[ignore = "looks at the real screen"]
+fn real_screen_is_not_all_black() {
+    let screen = screen();
+    let all = screen.all_windows().unwrap();
+    let bar = all.iter().find(|w| w.class == "Shell_TrayWnd").expect("the taskbar has no title but is listed");
+    assert!(screen.windows().unwrap().iter().all(|w| w.id != bar.id));
+    let started = std::time::Instant::now();
+    let frame = capture(screen.as_ref(), Area::Monitor(0)).unwrap();
+    let took = started.elapsed();
+    let black = |x: i32, y: i32| {
+        let at = ((y - frame.rect.top) as usize * frame.width as usize + (x - frame.rect.left) as usize) * 3;
+        frame.rgb[at..at + 3] == [0, 0, 0]
+    };
+    assert!((bar.rect.left..bar.rect.right).step_by(7).all(|x| black(x, bar.rect.top + 5)), "the taskbar is black");
+    let dark = frame.rgb.chunks(3).filter(|p| **p == [0, 0, 0]).count() * 100 / (frame.rgb.len() / 3);
+    println!("{} windows, {dark}% black, {took:?}", all.len());
+    assert!(dark < 100, "nothing is left to see");
+}
+
 #[cfg(windows)]
 #[test]
 fn other_systems_say_it_is_not_available() {

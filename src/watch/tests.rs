@@ -56,6 +56,9 @@ impl FakeScreen {
 
 impl Screen for FakeScreen {
     fn windows(&self) -> Result<Vec<Window>, String> {
+        Ok(self.windows.lock().unwrap().iter().filter(|w| !w.title.is_empty()).cloned().collect())
+    }
+    fn all_windows(&self) -> Result<Vec<Window>, String> {
         Ok(self.windows.lock().unwrap().clone())
     }
     fn read(&self, id: isize) -> Result<Page, String> {
@@ -351,7 +354,8 @@ fn windows_off_limits_are_never_pictured_or_read() {
 
 #[test]
 fn the_whole_screen_skips_and_blacks_out_what_is_off_limits() {
-    let mut vault = window(1, "keepassxc", "Vault");
+    // A pop-up without a title, as password managers have.
+    let mut vault = window(1, "keepassxc", "");
     vault.rect = Rect { left: 0, top: 0, right: 100, bottom: 100 };
     let screen = FakeScreen::with(vec![vault, window(2, "notepad", "Notes")]);
     screen.says(1, vec![text(1, "master key")]);

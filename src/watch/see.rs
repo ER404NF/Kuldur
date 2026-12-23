@@ -289,7 +289,7 @@ impl Watcher {
 pub fn picture(screen: &dyn Screen, target: Target) -> Result<String, String> {
     let private = |place: Option<&Rect>| -> Result<Vec<Rect>, String> {
         let mut places = Vec::new();
-        for window in screen.windows()? {
+        for window in screen.all_windows()? {
             match target {
                 Target::Window(id) if window.id == id => {
                     allowed(&window)?;
