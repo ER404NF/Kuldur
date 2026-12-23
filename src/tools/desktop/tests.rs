@@ -74,9 +74,11 @@ impl Screen for Fake {
         Ok(())
     }
     fn act(&self, _: &Window, input: &Input, guard: &Arc<Guard>) -> Result<(), String> {
-        while self.slow {
-            guard.check()?;
-            std::thread::sleep(Duration::from_millis(5));
+        if self.slow {
+            loop {
+                guard.check()?;
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
         guard.check()?;
         self.done.lock().unwrap().push(input.clone());
