@@ -11,8 +11,11 @@ Rust / axum server          src/server.rs
     ├── permission policy     src/permissions.rs
     ├── sandbox gate          src/sandbox.rs
     └── tools                 src/tools/
-          ├── files
-          └── terminal
+          ├── files, edit     read, write, edit, create, move, copy, delete
+          ├── search          find_files, search_code
+          ├── terminal        run_command
+          ├── process, tree   background processes and killing whole process trees
+          └── project         check_project (tests or build, short verdict)
     │
     ├── Ollama                localhost:11434
     ├── Brain (M4)            brain/vault/
@@ -86,6 +89,13 @@ clearly hard coding or by the owner's choice. All requests to a model use the sa
 - Kuldur settings, Rust source/manifests, former backend path, logs and Git hooks are
   protected even if the project root is listed as an allowed folder.
 - Shell deletion is denied. Agent deletion uses the platform Trash API.
+- Commit messages are not scanned as commands, and names such as `Cargo.toml` or
+  `app/src/` are allowed only when a plain command clearly points at an unprotected
+  file in an allowed folder. Anything the parser cannot follow gets the strict rules.
+- Background processes pass the same gate as `run_command`. Kuldur owns their whole
+  tree: a Windows job object, or a Unix process group with a watchdog, ends it when
+  Kuldur ends, also after a crash.
+- Moving a file to a folder with other permissions counts as a deletion at the source.
 - A decline blocks every later action that requires approval during that turn.
 - Untrusted content taints the turn; auto-approve cannot authorize its writes or
   non-read-only commands.

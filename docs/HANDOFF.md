@@ -8,7 +8,7 @@ Current as of 2026-12-13. M1, M1.5, M2 and the M3 browser are committed
 - `src/config.rs`: YAML configuration plus environment overrides.
 - `src/permissions.rs`: folder/area permissions, audit log, turn state and tamper restore.
 - `src/sandbox.rs`: path and command policy plus confirmation precedence.
-- `src/tools/`: files, terminal, schemas, audited dispatcher, settings-tool refusal.
+- `src/tools/`: files, search, terminal, background processes, project check, schemas, audited dispatcher, settings-tool refusal.
 - `src/browser.rs`: visible Chrome/Edge window driven over DevTools for web research.
 - `src/model.rs`: Ollama and llama.cpp (`llama-server`) streaming clients.
 - `src/agent.rs`: discussion/action routing, context trimming and guarded loop.
@@ -71,6 +71,8 @@ The updater repository is embedded by CI from `github.repository`. A local build
 - The llama.cpp client against a real `llama-server`.
 - Dictation end to end: `whisper-cli` and its model are not installed.
 - The browser tools with the live model.
+- The coding tools with a live model (tested through `dispatch` only), and their
+  Unix process handling (written, not compiled or run on this laptop).
 
 ## Safety rules that must not regress
 
