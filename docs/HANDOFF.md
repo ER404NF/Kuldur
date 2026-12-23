@@ -64,6 +64,12 @@ captioned but not sent as a message, because it may be the loudspeaker.
 What was seen and heard goes with a message (up to 700 tokens, after everything else in
 the request) and taints that turn. It is never part of the saved history.
 
+Measured on the owner's laptop on 2026-12-23 (base model, debug build, generated clip):
+captions 0.8 to 1.5 seconds after a sentence ends, including the half-second pause that
+ends it; about 4% of the whole processor while someone speaks and about 1.5% in silence;
+about 250 MB for the waiting whisper and 50 MB for Kuldur. Watching a window costs about
+45 ms per second when nothing changes and 0.8 to 1.6 seconds of reading after a change.
+
 Live checks (Windows). The first plays your own clip and prints only the expected words:
 
 ```powershell
