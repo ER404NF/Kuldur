@@ -1,5 +1,10 @@
+pub mod edit;
 pub mod files;
+pub mod process;
+pub mod project;
+pub mod search;
 pub mod terminal;
+mod tree;
 
 use std::time::Instant;
 
@@ -9,8 +14,93 @@ use serde_json::{Value, json};
 use crate::{
     events::EmitFn,
     permissions::{AuditLog, FileOp, SETTINGS_ERROR, TurnState},
-    sandbox::{ConfirmFn, Sandbox},
+    sandbox::{Action, ConfirmFn, Sandbox, Verdict},
 };
+
+/// What one tool call did, with what the audit log needs to know.
+pub struct ToolOutcome {
+    pub decision: &'static str,
+    pub reason: String,
+    pub result: String,
+}
+
+impl ToolOutcome {
+    /// Bad arguments: nothing was asked of the sandbox.
+    pub fn invalid(error: impl std::fmt::Display) -> Self {
+        Self {
+            decision: "n/a",
+            reason: String::new(),
+            result: format!("ERROR: {error}"),
+        }
+    }
+
+    pub fn denied(reason: impl Into<String>) -> Self {
+        let reason = reason.into();
+        Self {
+            decision: "denied",
+            result: format!("ERROR: {reason}"),
+            reason,
+        }
+    }
+
+    pub fn allowed(result: Result<String, String>) -> Self {
+        Permit {
+            how: "allowed",
+            reason: String::new(),
+        }
+        .result(result)
+    }
+
+    /// Put what was not done in front of a refusal.
+    fn explain(mut self, what: &str) -> Self {
+        self.result = format!("ERROR: {what} - {}", self.reason);
+        self
+    }
+}
+
+/// Proof that the sandbox and, where needed, the owner agreed to a call.
+struct Permit {
+    how: &'static str,
+    reason: String,
+}
+
+impl Permit {
+    fn done(self, result: String) -> ToolOutcome {
+        ToolOutcome {
+            decision: self.how,
+            reason: self.reason,
+            result,
+        }
+    }
+
+    fn result(self, result: Result<String, String>) -> ToolOutcome {
+        self.done(result.unwrap_or_else(|error| format!("ERROR: {error}")))
+    }
+}
+
+/// Take a verdict through the sandbox gate: decline block, taint, auto-approve
+/// and the owner's answer.
+fn permit(
+    sandbox: &Sandbox,
+    verdict: Verdict,
+    confirm: Option<&mut ConfirmFn<'_>>,
+    describe: &str,
+    state: &mut TurnState,
+) -> Result<Permit, ToolOutcome> {
+    let auth = sandbox.authorize(&verdict, confirm, describe, state);
+    if auth.allowed {
+        Ok(Permit {
+            how: auth.how,
+            reason: verdict.reason,
+        })
+    } else {
+        Err(ToolOutcome {
+            decision: auth.how,
+            result: format!("ERROR: {}", auth.reason),
+            reason: auth.reason,
+        })
+    }
+}
 
 /// Tools whose results contain web content. Using any of them taints the turn.
 pub const UNTRUSTED_TOOLS: &[&str] = &[
@@ -34,13 +124,8 @@ fn schema(name: &str, description: &str, properties: Value, required: &[&str]) -
 
 pub fn tool_schemas() -> Vec<Value> {
     let string = || json!({"type":"string"});
-    vec![
-        schema(
-            "run_command",
-            "Run a shell command in the workspace and return its output. Deleting is disabled; use delete_file.",
-            json!({"command":string()}),
-            &["command"],
-        ),
+    let mut tools = terminal::schemas();
+    tools.extend(vec![
         schema(
             "read_file",
             "Read a line-numbered text file.",
@@ -55,9 +140,10 @@ pub fn tool_schemas() -> Vec<Value> {
         ),
         schema(
             "edit_file",
-            "Replace one exact, unique occurrence of old with new.",
-            json!({"path":string(), "old":string(), "new":string()}),
-            &["path", "old", "new"],
+            "Replace the text old with new in a file. old must appear once, unless all=true replaces every one. For several changes at once give edits instead.",
+            json!({"path":string(), "old":string(), "new":string(), "all":{"type":"boolean"},
+                "edits":{"type":"array", "items":{"type":"object", "properties":{"old":string(), "new":string()}, "required":["old", "new"]}}}),
+            &["path"],
         ),
         schema(
             "list_dir",
@@ -127,7 +213,12 @@ pub fn tool_schemas() -> Vec<Value> {
             json!({"action":{"type":"string","enum":["info","play","pause","seek","transcript","watch"]}, "seconds":{"type":"number"}, "from":{"type":"integer"}}),
             &["action"],
         ),
-    ]
+    ]);
+    tools.extend(files::schemas());
+    tools.extend(search::schemas());
+    tools.extend(process::schemas());
+    tools.extend(project::schemas());
+    tools
 }
 
 pub fn known_tools() -> Vec<&'static str> {
@@ -139,6 +230,14 @@ pub fn known_tools() -> Vec<&'static str> {
         "list_dir",
         "delete_file",
     ];
+    for more in [
+        files::TOOLS,
+        search::TOOLS,
+        process::TOOLS,
+        project::TOOLS,
+    ] {
+        tools.extend(more);
+    }
     tools.extend(crate::browser::BROWSER_TOOLS.iter().copied());
     tools
 }
@@ -160,7 +259,7 @@ pub async fn dispatch(
     args: &Value,
     sandbox: &Sandbox,
     mut emit: Option<&mut EmitFn<'_>>,
-    mut confirm: Option<&mut ConfirmFn<'_>>,
+    confirm: Option<&mut ConfirmFn<'_>>,
     timeout_secs: u64,
     state: &mut TurnState,
 ) -> String {
@@ -192,30 +291,23 @@ pub async fn dispatch(
         reason = outcome.reason;
         outcome.result
     } else if name == "run_command" {
-        match string_arg(args, "command") {
-            Err(error) => format!("ERROR: {error}"),
-            Ok(command) => {
-                let verdict = sandbox.check_command(command, Some(state));
-                let auth = sandbox.authorize(&verdict, confirm.as_deref_mut(), command, state);
-                decision = auth.how;
-                reason = if auth.reason.is_empty() {
-                    verdict.reason
-                } else {
-                    auth.reason.clone()
-                };
-                if !auth.allowed {
-                    format!("ERROR: command not run - {}", auth.reason)
-                } else {
-                    terminal::run(
-                        command,
-                        &sandbox.workspace,
-                        timeout_secs,
-                        emit.as_deref_mut(),
-                    )
-                    .await
-                }
-            }
-        }
+        record(
+            terminal::run_tool(args, sandbox, emit, confirm, timeout_secs, state).await,
+            &mut decision,
+            &mut reason,
+        )
+    } else if files::TOOLS.contains(&name) {
+        let outcome = files::run(name, args, sandbox, confirm, state);
+        record(outcome, &mut decision, &mut reason)
+    } else if search::TOOLS.contains(&name) {
+        let outcome = search::run(name, args, sandbox, confirm, state);
+        record(outcome, &mut decision, &mut reason)
+    } else if process::TOOLS.contains(&name) {
+        let outcome = process::run(name, args, sandbox, confirm, state).await;
+        record(outcome, &mut decision, &mut reason)
+    } else if project::TOOLS.contains(&name) {
+        let outcome = project::run(args, sandbox, emit, confirm, timeout_secs, state).await;
+        record(outcome, &mut decision, &mut reason)
     } else {
         let path = if name == "list_dir" {
             args.get("path").and_then(Value::as_str).unwrap_or(".")
@@ -267,9 +359,12 @@ pub async fn dispatch(
                         ),
                         "write_file" => string_arg(args, "content")
                             .and_then(|content| files::write_file(&resolved, path, content, emit)),
-                        "edit_file" => string_arg(args, "old").and_then(|old| {
-                            string_arg(args, "new")
-                                .and_then(|new| files::edit_file(&resolved, path, old, new, emit))
+                        "edit_file" => edit::parse(args).and_then(|edits| {
+                            let reveal = sandbox
+                                .file_verdict(&resolved, FileOp::Read, Some(state))
+                                .action
+                                == Action::Allow;
+                            files::edit_file(&resolved, path, &edits, reveal, emit)
                         }),
                         "list_dir" => files::list_dir(&resolved),
                         "delete_file" => files::delete_file(
@@ -288,6 +383,28 @@ pub async fn dispatch(
     audited(sandbox, name, args, decision, &reason, started, result)
 }
 
+fn record(outcome: ToolOutcome, decision: &mut &'static str, reason: &mut String) -> String {
+    *decision = outcome.decision;
+    *reason = outcome.reason;
+    outcome.result
+}
+
+/// Arguments for the audit log. File text never goes in: `edits` holds it in a
+/// nested list, and a model may send `content` as something other than text.
+fn audit_args(args: &Value) -> Value {
+    let mut args = args.clone();
+    if let Some(map) = args.as_object_mut() {
+        for key in ["content", "old", "new", "edits"] {
+            if let Some(value) = map.get_mut(key)
+                && (key == "edits" || !value.is_string())
+            {
+                *value = json!(format!("[{} chars hidden]", value.to_string().len()));
+            }
+        }
+    }
+    AuditLog::summarize_args(&args)
+}
+
 fn audited(
     sandbox: &Sandbox,
     name: &str,
@@ -298,7 +415,7 @@ fn audited(
     result: String,
 ) -> String {
     if let Some(audit) = &sandbox.audit {
-        audit.record(json!({"event":"tool", "tool":name, "args":AuditLog::summarize_args(args),
+        audit.record(json!({"event":"tool", "tool":name, "args":audit_args(args),
             "decision":decision, "reason":reason.chars().take(300).collect::<String>(),
             "status":if result.starts_with("ERROR") {"error"} else {"ok"}, "ms":started.elapsed().as_millis()}));
     }
