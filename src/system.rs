@@ -87,6 +87,11 @@ async fn vram() -> Option<Meter> {
         .then(|| parse_vram(&String::from_utf8_lossy(&output.stdout)))?
 }
 
+/// Names of the models Ollama currently holds in memory.
+pub async fn loaded_names(host: &str) -> Vec<String> {
+    loaded_models(host).await.into_iter().map(|m| m.name).collect()
+}
+
 /// Models Ollama currently holds in memory. Empty for other backends.
 async fn loaded_models(host: &str) -> Vec<LoadedModel> {
     let Ok(client) = crate::http_builder()

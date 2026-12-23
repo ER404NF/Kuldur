@@ -8,10 +8,11 @@ models:
 ollama:
   # backend: ollama   # or llamacpp (llama-server, e.g. on the Mac mini)
   host: http://localhost:11434
-  max_context_tokens: 8192        # single 30B model: ~7 tok/s at 8k, ~9 at 4k (docs/BENCHMARKS.md)
+  max_context_tokens: 8192        # the 8B fits an 8 GB card at 8k (48 tok/s) but not at 16k (docs/BENCHMARKS.md)
+  keep_alive: 30m                 # how long an idle model stays loaded; models over 12 GB always use 10m
 
 agent:
-  max_steps: 15          # tool-call rounds per user message
+  max_steps: 40          # tool-call rounds per user message
   command_timeout: 60    # seconds before a shell command is killed
 
 paths:

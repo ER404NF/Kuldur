@@ -1,4 +1,5 @@
 pub mod files;
+pub mod plan;
 pub mod terminal;
 
 use std::time::Instant;
@@ -35,6 +36,7 @@ fn schema(name: &str, description: &str, properties: Value, required: &[&str]) -
 pub fn tool_schemas() -> Vec<Value> {
     let string = || json!({"type":"string"});
     vec![
+        plan::schema(),
         schema(
             "run_command",
             "Run a shell command in the workspace and return its output. Deleting is disabled; use delete_file.",
@@ -132,6 +134,7 @@ pub fn tool_schemas() -> Vec<Value> {
 
 pub fn known_tools() -> Vec<&'static str> {
     let mut tools = vec![
+        plan::NAME,
         "run_command",
         "read_file",
         "write_file",
@@ -185,6 +188,8 @@ pub async fn dispatch(
         }
     } else if !args.is_object() {
         "ERROR: tool arguments must be an object".into()
+    } else if name == plan::NAME {
+        plan::run(args, emit)
     } else if name.starts_with("browser_") {
         let outcome =
             crate::browser::run(name, args, sandbox, emit.as_deref_mut(), confirm, state).await;

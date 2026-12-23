@@ -43,6 +43,12 @@ tool schema.
 - `done`
 - `confirm_request`
 - `research_step`
+- `model_choice`
+- `plan`: the checklist (`steps`: `step`, `status` = pending | in_progress | done)
+- `model_stats`: per reply `first_token_ms`, `tokens_per_second`, `load_ms`,
+  `prompt_tokens`, `cached_tokens`, `prompt_ms`, `output_tokens`, `model`, `done_reason`
+- `recovery`: Kuldur stepped in (`reason`: empty, malformed, cut_off, unverified,
+  unfinished_plan, history_condensed)
 
 Confirmation requests carry an ID, action, reason and whether a human is mandatory.
 The server maps replies back to the synchronous sandbox gate. A decline, cancellation
@@ -51,14 +57,25 @@ or UI disconnect fails closed.
 ## Agent flow
 
 1. A new user message creates a fresh `TurnState`.
-2. Plain discussion is classified before the model call and receives no tool schemas.
-3. Action turns receive the six M1 tool schemas.
+2. Every request starts with the same bytes: system prompt, then all tool schemas.
+   Ollama reuses that part of the prompt, so nothing variable (time, step, tier) goes
+   in it. On a plain discussion turn, tools that change files are refused instead of
+   being left out.
+3. History only grows at the end. When it outgrows the context it is condensed once to
+   about half: the current request and newest steps stay, older ones become short notes
+   without any tool output.
 4. Ollama streams tokens and returns native or recovered known tool calls.
 5. Every tool call enters the single dispatcher.
 6. The dispatcher verifies the permissions fingerprint, asks the sandbox for a
    verdict, authorizes it, runs the tool, and writes the audit record.
 7. The result is returned to the model until it answers, is cancelled, repeats a call,
-   or reaches the step limit.
+   or reaches the step limit (then it is asked for a summary of what is left).
+8. Empty, cut-off or unreadable replies are retried. A claim of success after unchecked
+   code changes, or an answer while `update_plan` has open steps, is questioned once.
+
+The model is picked in `src/models.rs`: Balanced for nearly everything, Deep only for
+clearly hard coding or by the owner's choice. All requests to a model use the same
+`num_ctx`, because Ollama reloads the model when it changes.
 
 ## Safety invariants
 
