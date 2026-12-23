@@ -203,7 +203,7 @@ fn warm_target(prefs: &Prefs, installed: &[String], loaded: &[String]) -> Option
 
 /// Get the everyday model ready. Called when the app starts and a chat opens;
 /// returns at once when there is nothing to do.
-pub async fn warm(config: &Config, root: &Path, client: &dyn ChatClient) {
+pub async fn warm(config: &Config, root: &Path, client: &dyn ChatClient, desktop: bool) {
     static WARMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     if config.backend != "ollama" {
         return;
@@ -217,7 +217,7 @@ pub async fn warm(config: &Config, root: &Path, client: &dyn ChatClient) {
     let loaded = crate::system::loaded_names(&config.ollama_host).await;
     let prefs = Prefs::load(root, config);
     if let Some(name) = warm_target(&prefs, &installed, &loaded) {
-        let (system, tools) = crate::agent::prompt_prefix(config);
+        let (system, tools) = crate::agent::prompt_prefix(config, desktop);
         // A failure here is not worth a message: the first chat reports it.
         let _ = client
             .warm(&[system], &tools, &format!("model:{name}"))

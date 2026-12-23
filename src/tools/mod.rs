@@ -1,4 +1,5 @@
 pub mod browser;
+pub mod desktop;
 pub mod edit;
 pub mod files;
 pub mod plan;
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 
 use crate::{
     events::EmitFn,
-    permissions::{AuditLog, FileOp, SETTINGS_ERROR, TurnState},
+    permissions::{AuditLog, FileOp, Level, SETTINGS_ERROR, TurnState},
     sandbox::{Action, ConfirmFn, Sandbox, Verdict},
 };
 
@@ -117,6 +118,8 @@ pub const UNTRUSTED_TOOLS: &[&str] = &[
     "read_document",
     "look_at_image",
     "watch_media",
+    "desktop_look",
+    "desktop_act",
 ];
 
 fn schema(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
@@ -190,6 +193,7 @@ pub fn known_tools() -> Vec<&'static str> {
     }
     tools.extend(browser::TOOLS.iter().copied());
     tools.extend(reading::TOOLS.iter().copied());
+    tools.extend(desktop::TOOLS.iter().copied());
     tools
 }
 
@@ -230,7 +234,11 @@ pub async fn dispatch(
             reason = "unknown tool".into();
             format!(
                 "ERROR: unknown tool '{name}'. Available: {}",
-                known_tools().join(", ")
+                known_tools()
+                    .into_iter()
+                    .filter(|t| sandbox.permissions.desktop != Level::Off || !desktop::TOOLS.contains(t))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )
         }
     } else if !args.is_object() {
@@ -245,6 +253,9 @@ pub async fn dispatch(
         decision = outcome.decision;
         reason = outcome.reason;
         outcome.result
+    } else if desktop::TOOLS.contains(&name) {
+        let outcome = desktop::run(name, args, sandbox, emit, confirm, state).await;
+        record(outcome, &mut decision, &mut reason)
     } else if name == "run_command" {
         record(
             terminal::run_tool(args, sandbox, emit, confirm, timeout_secs, state).await,
@@ -351,7 +362,10 @@ fn record(outcome: ToolOutcome, decision: &mut &'static str, reason: &mut String
 
 /// Arguments for the audit log. File text never goes in: `edits` holds it in a
 /// nested list, and a model may send `content` as something other than text.
-fn audit_args(args: &Value) -> Value {
+pub(crate) fn audit_args(name: &str, args: &Value) -> Value {
+    if desktop::TOOLS.contains(&name) {
+        return desktop::audit_args(args);
+    }
     let mut args = args.clone();
     if let Some(map) = args.as_object_mut() {
         // What Kuldur types into a web page can be private too.
@@ -381,7 +395,7 @@ fn audited(
     result: String,
 ) -> String {
     if let Some(audit) = &sandbox.audit {
-        audit.record(json!({"event":"tool", "tool":name, "args":audit_args(args),
+        audit.record(json!({"event":"tool", "tool":name, "args":audit_args(name, args),
             "decision":decision, "reason":reason.chars().take(300).collect::<String>(),
             "status":if result.starts_with("ERROR") {"error"} else {"ok"}, "ms":started.elapsed().as_millis()}));
     }

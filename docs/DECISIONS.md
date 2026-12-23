@@ -9,11 +9,15 @@ Originally locked 2026-11-28; revised after the M0 benchmarks and the M1.5 desig
 2. **Research view**: step-by-step (each page opened + text read) via OpenCLI.
    Not a literal "watch the browser scroll" view.
 3. **Build**: custom backend + custom UI (not wrapping an existing agent).
-4. **No screen control** (mouse/keyboard/screenshots): it needs a vision model and
-   this hardware has no memory left for one. *Revised*: file, terminal, git and web
-   access ARE allowed, controlled per folder/area by the user (decision 5).
+4. **Desktop control, off by default** (revised 2026-12-23 at the owner's request; it
+   was "no screen control" because a vision model did not fit in memory). Kuldur reads
+   windows as numbered controls through Windows UI Automation, which needs no vision
+   model; pictures are only a fallback. The owner turns it on in Permissions. With
+   "ask", a person approves each program once per job. Kuldur's own window, terminals,
+   password managers, security and system settings and password fields are refused, and
+   browsers are read-only. Windows only for now.
 5. **Permissions are user-owned** (`config/permissions.yaml`): per folder read/write/delete
-   and per area (terminal, git, web, downloads) = off | ask | allow, plus an optional
+   and per area (terminal, git, web, downloads, desktop) = off | ask | allow, plus an optional
    `auto_approve`. The agent cannot change them; its own settings, code and logs are
    protected paths, and tampering is detected, undone and logged.
 6. **Auto-approve has limits**: never overrides hard denials, never applies after the

@@ -46,6 +46,12 @@
         <button id="toggle-work" class="ghost" type="button" aria-pressed="false">Activity</button>
       </header>
 
+      <div id="desktop-bar" class="desktop-bar" role="status" hidden>
+        <span class="desktop-dot" aria-hidden="true"></span>
+        <span id="desktop-label">Kuldur is using your desktop</span>
+        <button id="desktop-stop" class="ghost" type="button">Stop</button>
+      </div>
+
       <main id="messages" aria-live="polite">
         <div id="thread"></div>
       </main>
@@ -174,6 +180,7 @@
             <p class="note">Turns that read web pages, and hard denials, still need you.</p>
             <h4>Capabilities</h4>
             <div id="area-permissions" class="area-grid"></div>
+            <p id="desktop-note" class="note">Desktop lets Kuldur read your open programs and use your mouse and keyboard in them. With Ask you approve each program once per job, and auto-approve never answers for you. It pauses when you touch the mouse or keyboard.</p>
             <h4>Folders</h4>
             <div id="folder-permissions"></div>
             <button id="add-folder" class="ghost" type="button">Add folder</button>

@@ -13,9 +13,9 @@ use crate::{
     config::Config,
     events::{EmitFn, Event},
     model::{ChatClient, ModelError, ToolCall, looks_like_broken_call},
-    permissions::{AuditLog, TurnState},
+    permissions::{Level, TurnState},
     sandbox::{ConfirmFn, Sandbox},
-    tools::{UNTRUSTED_TOOLS, dispatch, plan, terminal, tool_schemas},
+    tools::{UNTRUSTED_TOOLS, audit_args, desktop, dispatch, plan, terminal, tool_schemas},
 };
 
 const TOOL_RESULT_LIMIT: usize = 6000;
@@ -65,13 +65,19 @@ Safety and permissions:
 /// The system message and tool list every request starts with. They must stay
 /// byte-identical between steps and turns: Ollama reuses the part of the prompt
 /// that did not change, so put nothing here that varies (time, step, tier).
-pub fn prompt_prefix(config: &Config) -> (Value, Vec<Value>) {
+/// `desktop` is the owner's permission, not a guess per message: the list only
+/// changes when the owner turns desktop control on or off.
+pub fn prompt_prefix(config: &Config, desktop: bool) -> (Value, Vec<Value>) {
     let mut system = system_prompt();
     if !config.project_instructions.is_empty() {
         system.push_str("\n\nProject instructions from the user:\n");
         system.push_str(&config.project_instructions);
     }
-    (json!({"role":"system", "content":system}), tool_schemas())
+    let mut tools = tool_schemas();
+    if desktop && crate::desktop::AVAILABLE {
+        tools.extend(desktop::schemas());
+    }
+    (json!({"role":"system", "content":system}), tools)
 }
 
 /// Whether this message may lead to created or changed files. The tools are
@@ -143,6 +149,7 @@ fn command_changes_things(command: &str) -> bool {
 fn is_change(call: &ToolCall) -> bool {
     changes_files(&call.name)
         || call.name == "start_process"
+        || call.name == "desktop_act"
         || (call.name == "run_command"
             && call.arguments.get("command").and_then(Value::as_str).is_some_and(command_changes_things))
 }
@@ -513,7 +520,7 @@ fn done(emit: &mut EmitFn<'_>, reason: &str) {
 fn audit_refusal(sandbox: &Sandbox, call: &ToolCall, reason: &str) {
     if let Some(audit) = &sandbox.audit {
         audit.record(json!({"event":"tool", "tool":call.name,
-            "args":AuditLog::summarize_args(&call.arguments),
+            "args":audit_args(&call.name, &call.arguments),
             "decision":"denied", "reason":reason, "status":"error", "ms":0}));
     }
 }
@@ -536,7 +543,7 @@ pub async fn run_agent(
         audit.record(json!({"event":"turn_start", "message":user_message.chars().take(200).collect::<String>()}));
     }
     let action = may_change_files(user_message);
-    let (system, tools) = prompt_prefix(config);
+    let (system, tools) = prompt_prefix(config, sandbox.permissions.desktop != Level::Off);
     let fixed_tokens = message_tokens(&system) + schema_tokens(&tools);
     let room = config
         .max_context_tokens
@@ -697,6 +704,7 @@ pub async fn run_agent(
             };
             if brings_untrusted(&call, &result) {
                 state.tainted = true;
+                state.desktop.outside |= !desktop::TOOLS.contains(&call.name.as_str());
             }
             progress.note(&call, &result);
             let mut result = truncate(&result, TOOL_RESULT_LIMIT);
@@ -1372,7 +1380,10 @@ mod tests {
 
     #[test]
     fn default_context_leaves_room_to_work() {
-        let (system, tools) = prompt_prefix(&cfg(PathBuf::from(".")));
+        // With desktop control on, the largest the list gets.
+        let (system, tools) = prompt_prefix(&cfg(PathBuf::from(".")), true);
+        println!("desktop tools {}", schema_tokens(&desktop::schemas()));
+        assert!(schema_tokens(&desktop::schemas()) <= 300);
         let fixed = message_tokens(&system) + schema_tokens(&tools);
         println!("system {}, tools {}", message_tokens(&system), schema_tokens(&tools));
         let left = 8192usize.saturating_sub(fixed + OUTPUT_RESERVE);

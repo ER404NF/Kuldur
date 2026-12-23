@@ -15,7 +15,10 @@ Rust / axum server          src/server.rs
           ├── search          find_files, search_code
           ├── terminal        run_command
           ├── process, tree   background processes and killing whole process trees
-          └── project         check_project (tests or build, short verdict)
+          ├── project         check_project (tests or build, short verdict)
+          └── desktop         desktop_look, desktop_act (only offered when allowed)
+    │
+    ├── desktop control       src/desktop.rs (rules), src/desktop/windows.rs (screen, input)
     │
     ├── Ollama                localhost:11434
     ├── Brain (M4)            brain/vault/
@@ -45,6 +48,7 @@ tool schema.
 - `step_limit`
 - `done`
 - `confirm_request`
+- `desktop`: `state` = looking | using | paused, and `program`; drives the Stop bar
 - `research_step`
 - `model_choice`
 - `plan`: the checklist (`steps`: `step`, `status` = pending | in_progress | done)
@@ -99,7 +103,12 @@ clearly hard coding or by the owner's choice. All requests to a model use the sa
 - A decline blocks every later action that requires approval during that turn.
 - Untrusted content taints the turn; auto-approve cannot authorize its writes or
   non-read-only commands.
-- Audit records never contain file bodies or edit text.
+- Audit records never contain file bodies, edit text, text typed into programs or
+  screen contents.
+- Desktop control is off by default, and its tools are then not offered. Its approval
+  (per program, per job) can only come from a person, never `auto_approve` or `--yes`.
+- The window in front is checked right before every desktop input. The owner's own
+  mouse or keyboard use pauses Kuldur, and Stop ends the input at once.
 - Permission saves cannot race an active turn; new turns clone the newly validated
   sandbox only after the owner update completes.
 - Non-loopback serving requires `--allow-lan` plus `KULDUR_AUTH_TOKEN`. Successful login

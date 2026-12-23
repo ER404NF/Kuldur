@@ -192,6 +192,13 @@ struct AreaPermissions {
     git: PermissionLevel,
     web: PermissionLevel,
     downloads: PermissionLevel,
+    /// Left out by older clients, which must not switch it on.
+    #[serde(default = "level_off")]
+    desktop: PermissionLevel,
+}
+
+fn level_off() -> PermissionLevel {
+    PermissionLevel::Off
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -219,6 +226,7 @@ impl PermissionsDocument {
                 git: permissions.git.into(),
                 web: permissions.web.into(),
                 downloads: permissions.downloads.into(),
+                desktop: permissions.desktop.into(),
             },
             folders: permissions
                 .folders
@@ -531,6 +539,7 @@ async fn put_permissions(
             "source": "owner_web_ui",
             "folder_count": replacement.permissions.folders.len(),
             "auto_approve": replacement.permissions.auto_approve,
+            "desktop": format!("{:?}", replacement.permissions.desktop).to_lowercase(),
         }));
     }
     let response = PermissionsDocument::from_sandbox(&replacement);
@@ -665,7 +674,8 @@ fn warm_up(state: &AppState) {
     }
     let state = state.clone();
     tokio::spawn(async move {
-        crate::models::warm(&state.config, &state.root, state.client.as_ref()).await;
+        let desktop = state.sandbox.read().await.permissions.desktop != Level::Off;
+        crate::models::warm(&state.config, &state.root, state.client.as_ref(), desktop).await;
     });
 }
 
@@ -1337,6 +1347,7 @@ mod tests {
                 git: PermissionLevel::Allow,
                 web: PermissionLevel::Off,
                 downloads: PermissionLevel::Ask,
+                desktop: PermissionLevel::Off,
             },
             folders: vec![FolderPermissions {
                 path: workspace.display().to_string(),

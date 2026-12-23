@@ -19,6 +19,8 @@ areas:
   git: allow          # allow = local git (status/add/commit/pull...); push/force/reset --hard always ask
   web: ask            # used from M3 (web research)
   downloads: ask      # used from M3
+  desktop: off        # see and use your open programs (Windows only). ask = you approve
+                      # each program once per job; auto_approve never answers that question
 
 # Folders the agent may touch. Anything not listed here is off limits.
 # Deletes always go to the Recycle Bin (Windows) / Trash (macOS), never permanent.

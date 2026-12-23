@@ -19,6 +19,7 @@ Current as of 2026-12-13. M1, M1.5, M2 and the M3 browser are committed
 - `src/system.rs`: RAM, VRAM, disk and loaded-model readings.
 - `src/voice.rs`: dictation through a local `whisper-cli`.
 - `src/documents.rs`, `src/media.rs`, `src/tools/reading.rs`: `read_document`, `look_at_image` and `watch_media` (needs ffmpeg). File text is untrusted and taints the turn.
+- `src/desktop.rs`, `src/desktop/`, `src/tools/desktop.rs`: `desktop_look` and `desktop_act`. `desktop.rs` holds the rules, `windows.rs` the screen and input; other systems answer "not available yet". Live checks on a test window: `cargo test --lib real_window -- --ignored --nocapture --test-threads=1` (moves the mouse for about a minute).
 - `src/server/upload.rs`: chat attachments, stored in `workspace/attachments/<chat id>/`.
 - `src/updater.rs`: GitHub Release checks, SHA-256 verification and self-restart.
 - `frontend/`: dependency-free workbench (sidebar, chat, activity panel, settings).
@@ -75,6 +76,8 @@ The updater repository is embedded by CI from `github.repository`. A local build
 - The llama.cpp client against a real `llama-server`.
 - Dictation end to end: `whisper-cli` and its model are not installed.
 - The browser tools with the live model. They are tested against fixture pages and a few real sites, not driven by a model.
+- Desktop control with a live chat or vision model, with several monitors or mixed
+  scaling, and a build on macOS or Linux.
 - The coding tools with a live model (tested through `dispatch` only), and their
   Unix process handling (written, not compiled or run on this laptop).
 
@@ -85,10 +88,12 @@ The updater repository is embedded by CI from `github.repository`. A local build
 3. Hard deny shell deletion and destructive disk commands.
 4. Apply decline block before auto-approve.
 5. Require a human after untrusted content even when auto-approve is enabled.
-6. Audit every attempted tool call without file contents.
+6. Audit every attempted tool call without file contents, typed text or screen contents.
 7. Fail closed when no confirmation channel exists.
 8. Every document the browser loads (redirects, scripts, frames, new tabs) passes `check_url` before the request leaves (`tabs::check_document`).
 9. Kuldur never answers a bot check and never types into password or payment fields; both are the owner's.
+10. Desktop control stays off until the owner turns it on; only a person approves a
+    program, and refused windows and password fields stay refused.
 
 There is no git remote yet, so the only copy is on this laptop.
 
