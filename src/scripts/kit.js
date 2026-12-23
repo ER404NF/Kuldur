@@ -353,6 +353,7 @@
       if (!a) continue;
       const url = realAddress(a.href);
       if (!/^https?:/.test(url) || seen.has(url) || new URL(url).pathname === '/y.js') continue;
+      if (!clean(a.innerText)) continue; // a picture link; the same page often follows with its title
       seen.add(url);
       const note = row.querySelector('.result__snippet, [data-result="snippet"], .b_caption p, .b_lineclamp2, p.s');
       out.push({ title: cut(clean(a.innerText), 90), url, snippet: cut(clean(note ? note.innerText : ''), 160) });
@@ -366,13 +367,13 @@
   /** Does this page ask to prove that a person is there? Kuldur never answers that. */
   function challenge() {
     const wall =
-      '#challenge-form,#challenge-running,#challenge-stage,.anomaly-modal__modal,form#captcha-form,#b_captcha,#px-captcha,.g-recaptcha,.h-captcha,.cf-turnstile,' +
+      '#challenge-form,#challenge-running,#challenge-stage,.anomaly-modal__modal,form#captcha-form,#b_captcha,#px-captcha,.g-recaptcha,.h-captcha,.cf-turnstile,altcha-widget,' +
       'iframe[src*="challenges.cloudflare.com"],iframe[src*="hcaptcha.com"],iframe[src*="recaptcha"],iframe[src*="captcha-delivery.com"]';
-    const title = /^\s*(just a moment|attention required|are you a (robot|human)|robot check|verify(ing)? (that )?you are|security check|human verification|one last step|pardon our interruption)/i;
+    const title = /^\s*(just a moment|attention required|are you a (robot|human)|robot check|verify(ing)? (that )?you are|security check|human verification|captcha\s*$|verification required|one last step|pardon our interruption)/i;
     const text = document.body ? document.body.innerText : '';
     if (title.test(document.title) && text.length < 3000) return true;
     if (text.length > 1500) return !!document.querySelector('.anomaly-modal__modal,#challenge-form');
-    if (/confirm (that )?you('| a)re (a |not a )?(human|robot)|unusual traffic from your|bots use duckduckgo|press (&|and) hold to confirm/i.test(text)) return true;
+    if (/confirm (that )?you('| a)re (a |not a )?(human|robot)|unusual traffic from your|bots use duckduckgo|press (&|and) hold to confirm|complete the (challenge|captcha) to continue/i.test(text)) return true;
     // A small captcha on an ordinary form is part of the form; alone on a page it is a wall.
     return [...document.querySelectorAll(wall)].some(visible) && text.length < 400;
   }
@@ -385,7 +386,7 @@
 
   /** "Reject" means cookies only inside a box that talks about cookies. */
   function aboutCookies(button) {
-    for (let e = parentOf(button), i = 0; e && i < 10; e = parentOf(e), i++) {
+    for (let e = parentOf(button), i = 0; e && i < 25; e = parentOf(e), i++) {
       if (e === document.body || e === document.documentElement) break;
       const text = e.innerText || '';
       if (text.length > 6000) return false;
@@ -413,9 +414,10 @@
   async function cookies() {
     if (watching) return;
     watching = 1;
-    for (let i = 0; i < 16; i++) {
-      if (refuseCookies()) break;
-      await sleep(i < 8 ? 250 : 1000);
+    // A click before the page is wired up does nothing, so press again if the question stays.
+    for (let i = 0, pressed = 0; i < 16 && pressed < 3; i++) {
+      if (refuseCookies()) pressed++;
+      await sleep(i < 8 && !pressed ? 250 : 1000);
     }
   }
 
@@ -433,8 +435,10 @@
   }
 
   /** Still filling in: an empty main part, or a loading mark on the screen. */
-  function unfinished(text) {
+  function unfinished(text, spent) {
     if (!document.scripts.length) return false;
+    // A player that is there before the page around it.
+    if (spent < 4000 && clean(text).length < 40 && document.querySelector('video')) return true;
     if (!text.trim()) return !document.querySelector('video,canvas,img');
     if (text.length < 400 && /^\s*(loading|please wait|just a moment|checking your browser)/i.test(text)) return true;
     const shell = document.querySelector('main,[role=main],#root,#app,#__next');
@@ -460,7 +464,7 @@
           const text = document.body.innerText || '';
           const scripts = document.scripts.length > 0;
           const enough = text.length > 200 || !scripts || spent > 1200;
-          if ((enough && !unfinished(text)) || spent > Math.min(max, 5000)) break;
+          if ((enough && !unfinished(text, spent)) || spent > Math.min(max, 5000)) break;
           await sleep(60);
         }
       }

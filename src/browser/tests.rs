@@ -401,6 +401,7 @@ async fn browser_declines_cookies_and_shows_popups_and_scrolls() {
              <button onclick=\"document.title=\\'accepted\\'\">Accept all</button><button onclick=\"cb.remove();document.title=\\'declined\\'\">Reject all</button></div>'),300)</script>",
             paragraphs(10, "news")
         ),
+        "/lazy" => "<title>Lazy</title><p>Plain page.</p><div id=cb role=dialog>We use cookies.<button id=no>Reject all</button></div><script>setTimeout(()=>{no.onclick=()=>{cb.remove();document.title='refused'}},700)</script>".into(),
         "/invite" => "<title>Invite</title><div class=card><p>Ada invites you to the team.</p><button type=button onclick=\"document.title='declined it'\">Decline</button></div>".into(),
         "/modal" => format!("<title>Shop</title><main>{}<button type=button>Under</button></main><div role=dialog style='position:fixed;inset:0;background:#fff'>\
              <h2>Pick a size</h2><button type=button onclick=\"this.closest('[role=dialog]').remove()\">Close it</button></div>", paragraphs(30, "shoes")),
@@ -412,6 +413,10 @@ async fn browser_declines_cookies_and_shows_popups_and_scrolls() {
         lab.open("/cookies").await;
         tokio::time::sleep(Duration::from_millis(900)).await;
         has(&lab.call("browser_open", json!({})).await, &["Title: declined", "# Story"]);
+        // A button that is not wired up yet is pressed again.
+        lab.open("/lazy").await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        has(&lab.call("browser_open", json!({})).await, &["Title: refused"]);
         // "Decline" on something else than cookies is never pressed.
         lab.open("/invite").await;
         tokio::time::sleep(Duration::from_millis(900)).await;
@@ -455,6 +460,7 @@ async fn browser_keeps_hostile_pages_out() {
              <a href=/x download>Get file</a><a href=/safe><button form=f2>Just a link</button></a><form id=f2 action=/buy></form>\
              <script>trap.addEventListener('focus',()=>pw.focus());trap.addEventListener('click',()=>pw.focus())</script>".into(),
         "/swap" => "<title>Swap</title><button type=button id=b>Show weather</button><script>setTimeout(()=>{b.textContent='Delete account'},2500)</script>".into(),
+        "/altcha" => "<title>Captcha</title><h1>Verification required</h1><p>Please complete the challenge to continue.</p><altcha-widget><input type=checkbox aria-label=Human></altcha-widget>".into(),
         "/check" => "<title>Just a moment...</title><p>Verify you are human</p><div class=cf-turnstile style='width:300px;height:60px'>x</div><input type=checkbox aria-label=Human>".into(),
         _ => "<title>Bought</title><p>You bought it.</p>".into(),
     });
@@ -509,6 +515,11 @@ async fn browser_keeps_hostile_pages_out() {
         let asked = lab.asked.len();
         has(&lab.act("click", number_of(&page, "Human"), "").await, &["ERROR", "does not answer bot checks"]);
         assert_eq!(lab.asked.len(), asked);
+        let page = lab.open("/altcha").await;
+        has(&page, &["shows a bot check", "Take control"]);
+        let asked = lab.asked.len();
+        has(&lab.act("click", number_of(&page, "Human"), "").await, &["ERROR", "does not answer bot checks"]);
+        assert_eq!(lab.asked.len(), asked);
     })
     .await;
 }
@@ -558,7 +569,7 @@ async fn browser_search_reads_pages_and_changes_engine_when_refused() {
             "/none" => "<title>Search</title><p>No results.</p>".into(),
             "/good" => format!(
                 "<title>Results</title><div class='result result--ad'><h2><a href='{root}/ad'>Buy wolves</a></h2></div>\
-                 <ul><li class=b_algo><h2><a href='{root}/one'>Wolf diet</a></h2><div class=b_caption><p>What wolves eat.</p></div>\
+                 <ul><li class=b_algo><h2><a href='{root}/picture'><img alt=''></a></h2></li><li class=b_algo><h2><a href='{root}/one'>Wolf diet</a></h2><div class=b_caption><p>What wolves eat.</p></div>\
                  <li class=b_algo><h2><a href='http://192.168.0.1/'>Router</a></h2>\
                  <li class=b_algo><h2><a href='{root}/two'>Wolf packs</a></h2><div class=b_caption><p>How packs live.</p></div>\
                  <li class=b_algo><h2><a href='{root}/three'>Wolf maps</a></h2><div class=b_caption><p>Where wolves live.</p></div></ul>"
@@ -620,12 +631,15 @@ async fn live_timings() {
     let mut yes = |_: &str, _: &str, _: bool| true;
     let show = std::env::var("SHOW").is_ok();
     let mut last = String::new();
-    for (name, mut args) in live_timing_steps() {
+    // STEPS=[["browser_open",{"url":"..."}], ...] tries other steps than the usual ones.
+    let own: Option<Vec<(String, Value)>> = std::env::var("STEPS").ok().map(|s| serde_json::from_str(&s).unwrap());
+    let steps = own.unwrap_or_else(|| live_timing_steps().into_iter().map(|(n, a)| (n.to_string(), a)).collect());
+    for (name, mut args) in steps {
         if let Some(label) = args.get("label").and_then(Value::as_str).map(str::to_string) {
             args["n"] = json!(number_of(&last, &label));
         }
         let started = std::time::Instant::now();
-        let out = run(name, &args, &sandbox, None, Some(&mut yes), &mut state).await.result;
+        let out = run(&name, &args, &sandbox, None, Some(&mut yes), &mut state).await.result;
         println!("TIME {:>6} ms {:>5} chars {name} {args} {}", started.elapsed().as_millis(), out.chars().count(),
             if out.starts_with("ERROR") { out.as_str() } else { "" });
         if show {
