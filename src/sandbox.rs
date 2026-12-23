@@ -562,7 +562,7 @@ impl Sandbox {
                 if SYSTEM_VARIABLES.contains(&c[1].to_ascii_lowercase().as_str()) {
                     c[0].to_string()
                 } else {
-                    "SET=".to_string()
+                    "SET= ".to_string()
                 }
             });
             if home.is_match(&rest) {
@@ -1080,7 +1080,7 @@ mod tests {
         fs::create_dir_all(root.join("src")).unwrap();
         fs::write(root.join("Cargo.toml"), "x").unwrap();
         sb.permissions.protected = vec![root.join("src"), root.join("Cargo.toml")];
-        let link = root.join("workspace/link");
+        let link = root.join("workspace").join("link");
         #[cfg(windows)]
         let made = std::process::Command::new("cmd")
             .args(["/c", "mklink", "/J"])

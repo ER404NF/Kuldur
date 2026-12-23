@@ -117,7 +117,9 @@ impl Process {
                 let changed = self.changed.notified();
                 tokio::pin!(changed);
                 changed.as_mut().enable();
-                if ready(&self.log()) || timeout_at(deadline, changed).await.is_err() {
+                // Its own statement, so the log is not locked while waiting.
+                let done = ready(&self.log());
+                if done || timeout_at(deadline, changed).await.is_err() {
                     return;
                 }
             }
@@ -234,11 +236,9 @@ fn id_arg(args: &Value) -> Option<u64> {
 }
 
 fn find(id: u64) -> Result<Arc<Process>, String> {
-    processes()
-        .iter()
-        .find(|p| p.id == id)
-        .cloned()
-        .ok_or_else(|| format!("no background process {id}. {}", list()))
+    // Its own statement: `list` below takes the same lock.
+    let found = processes().iter().find(|p| p.id == id).cloned();
+    found.ok_or_else(|| format!("no background process {id}. {}", list()))
 }
 
 fn list() -> String {

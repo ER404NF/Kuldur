@@ -101,7 +101,8 @@ fn link_folder(link: &Path, target: &Path) {
     #[cfg(windows)]
     let made = Command::new("cmd")
         .args(["/c", "mklink", "/J"])
-        .args([link, target])
+        // mklink reads a forward slash as an option.
+        .args([link, target].map(|p| p.to_string_lossy().replace('/', "\\")))
         .output()
         .is_ok_and(|o| o.status.success());
     #[cfg(unix)]

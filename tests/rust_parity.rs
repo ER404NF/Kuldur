@@ -129,7 +129,7 @@ fn file_path_boundary_matrix() {
 #[test]
 fn junction_escape_is_blocked() {
     let f = fixture(false, "terminal: allow, git: allow");
-    let link = f.root.join("workspace/link");
+    let link = f.root.join("workspace").join("link");
     let status = Command::new("cmd")
         .args([
             "/c",
