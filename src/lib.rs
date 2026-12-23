@@ -1,10 +1,12 @@
 pub mod agent;
 pub mod browser;
 pub mod config;
+pub mod documents;
 pub mod events;
 pub mod factory;
 pub mod fury;
 pub mod live;
+pub mod media;
 pub mod model;
 pub mod permissions;
 pub mod sandbox;

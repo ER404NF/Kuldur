@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+/// The message box puts this between the owner's words and the attached paths.
+pub const ATTACHED: &str = "\n\nRead the attached files (use read_document, look_at_image or watch_media):";
+
 const DEFAULT_TITLE: &str = "New chat";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -227,7 +230,8 @@ impl Store {
         if chat.title == DEFAULT_TITLE
             && let Some(first) = chat.transcript.iter().find(|e| e.kind == "user")
         {
-            let line = first.text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let words = first.text.split(ATTACHED.trim_start()).next().unwrap_or_default();
+            let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
             chat.title = line.chars().take(48).collect();
         }
         chat.updated = now();
@@ -264,7 +268,7 @@ mod tests {
         let mut chat = store.create_chat(Some(project.id.clone())).unwrap();
         chat.transcript.push(Entry {
             kind: "user".into(),
-            text: "  Fix   the\nbug ".into(),
+            text: format!("  Fix   the\nbug {ATTACHED}\n- attachments/x/a.pdf"),
         });
         store.save_turn(&chat).unwrap();
         assert_eq!(store.chats().unwrap()[0].title, "Fix the bug");

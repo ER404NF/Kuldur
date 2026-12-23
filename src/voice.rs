@@ -32,25 +32,36 @@ impl Whisper {
         (cli.is_file() && model.is_file()).then_some(Self { cli, model })
     }
 
+    /// Speech as plain text.
     pub async fn transcribe(&self, wav: &[u8], temp_dir: &Path) -> Result<String> {
+        let text = self.run(wav, temp_dir, &["-nt"]).await?;
+        Ok(text.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+
+    /// Speech in short lines, each with its time in the recording.
+    pub async fn transcribe_timed(&self, wav: &[u8], temp_dir: &Path) -> Result<Vec<Segment>> {
+        Ok(parse_segments(&self.run(wav, temp_dir, &[]).await?))
+    }
+
+    async fn run(&self, wav: &[u8], temp_dir: &Path, options: &[&str]) -> Result<String> {
         check_wav(wav)?;
         std::fs::create_dir_all(temp_dir)?;
-        let path = temp_dir.join(format!("{}.wav", Uuid::new_v4()));
-        std::fs::write(&path, wav)?;
+        let file = TempFile(temp_dir.join(format!("{}.wav", Uuid::new_v4())));
+        std::fs::write(&file.0, wav)?;
         let mut command = tokio::process::Command::new(&self.cli);
         command
             .arg("-m")
             .arg(&self.model)
             .arg("-f")
-            .arg(&path)
-            .args(["-nt", "-np", "-l", "auto"])
+            .arg(&file.0)
+            .args(["-np", "-l", "auto"])
+            .args(options)
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true);
         #[cfg(windows)]
         command.creation_flags(0x0800_0000); // no console window
-        let output = tokio::time::timeout(Duration::from_secs(600), command.output()).await;
-        let _ = std::fs::remove_file(&path);
-        let output = output
+        let output = tokio::time::timeout(Duration::from_secs(600), command.output())
+            .await
             .context("transcription timed out")?
             .context("could not start whisper")?;
         if !output.status.success() {
@@ -62,11 +73,47 @@ impl Whisper {
                     .collect::<String>()
             );
         }
-        Ok(String::from_utf8_lossy(&output.stdout)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" "))
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
+}
+
+/// Deleted when dropped, also when the turn is interrupted halfway.
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// One line of speech; times are seconds from the start of the recording.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Segment {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+/// Lines such as "[00:00:01.500 --> 00:00:04.000]   Hello."
+fn parse_segments(output: &str) -> Vec<Segment> {
+    let line = regex::Regex::new(
+        r"(?m)^\[(\d+):(\d+):(\d+\.\d+) --> (\d+):(\d+):(\d+\.\d+)\]\s*(.*?)\s*$",
+    )
+    .expect("fixed pattern");
+    line.captures_iter(output)
+        .filter_map(|c| {
+            let number = |i: usize| c[i].parse::<f64>().unwrap_or(0.0);
+            let text = c[7].to_string();
+            // Whisper marks sound without speech as [BLANK_AUDIO], (music) and so on.
+            let mark = (text.starts_with('[') && text.ends_with(']'))
+                || (text.starts_with('(') && text.ends_with(')'));
+            (!text.is_empty() && !mark).then(|| Segment {
+                start: number(1) * 3600.0 + number(2) * 60.0 + number(3),
+                end: number(4) * 3600.0 + number(5) * 60.0 + number(6),
+                text,
+            })
+        })
+        .collect()
 }
 
 fn check_wav(wav: &[u8]) -> Result<()> {
@@ -79,6 +126,15 @@ fn check_wav(wav: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_timed_lines_and_drops_sound_marks() {
+        let output = "\n[00:00:00.000 --> 00:00:02.500]   Hello there.\n[00:01:02.500 --> 00:01:04.000]  [BLANK_AUDIO]\n[01:00:04.000 --> 01:00:05.000]  (music)\n[01:00:05.250 --> 01:00:06.000]  Bye.\r\nnoise\n";
+        let lines = parse_segments(output);
+        assert_eq!(lines.len(), 2);
+        assert_eq!((lines[0].start, lines[0].end, lines[0].text.as_str()), (0.0, 2.5, "Hello there."));
+        assert_eq!((lines[1].start, lines[1].text.as_str()), (3605.25, "Bye."));
+    }
 
     #[test]
     fn rejects_non_wav_uploads() {

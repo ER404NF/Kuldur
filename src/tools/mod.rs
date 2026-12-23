@@ -1,4 +1,5 @@
 pub mod files;
+pub mod reading;
 pub mod terminal;
 
 use std::time::Instant;
@@ -12,7 +13,7 @@ use crate::{
     sandbox::{ConfirmFn, Sandbox},
 };
 
-/// Tools whose results contain web content. Using any of them taints the turn.
+/// Tools whose results contain web content or files from elsewhere. Using any of them taints the turn.
 pub const UNTRUSTED_TOOLS: &[&str] = &[
     "web_search",
     "open_url",
@@ -25,6 +26,9 @@ pub const UNTRUSTED_TOOLS: &[&str] = &[
     "browser_scroll",
     "browser_video",
     "browser_look",
+    "read_document",
+    "look_at_image",
+    "watch_media",
 ];
 
 fn schema(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
@@ -34,7 +38,7 @@ fn schema(name: &str, description: &str, properties: Value, required: &[&str]) -
 
 pub fn tool_schemas() -> Vec<Value> {
     let string = || json!({"type":"string"});
-    vec![
+    let mut tools = vec![
         schema(
             "run_command",
             "Run a shell command in the workspace and return its output. Deleting is disabled; use delete_file.",
@@ -127,7 +131,9 @@ pub fn tool_schemas() -> Vec<Value> {
             json!({"action":{"type":"string","enum":["info","play","pause","seek","transcript","watch"]}, "seconds":{"type":"number"}, "from":{"type":"integer"}}),
             &["action"],
         ),
-    ]
+    ];
+    tools.extend(reading::schemas());
+    tools
 }
 
 pub fn known_tools() -> Vec<&'static str> {
@@ -140,6 +146,7 @@ pub fn known_tools() -> Vec<&'static str> {
         "delete_file",
     ];
     tools.extend(crate::browser::BROWSER_TOOLS.iter().copied());
+    tools.extend(reading::TOOLS.iter().copied());
     tools
 }
 
@@ -245,6 +252,7 @@ pub async fn dispatch(
                 let op = match name {
                     "read_file" | "list_dir" => FileOp::Read,
                     "delete_file" => FileOp::Delete,
+                    _ if reading::TOOLS.contains(&name) => FileOp::Read,
                     _ => FileOp::Write,
                 };
                 let verdict = sandbox.file_verdict(&resolved, op, Some(state));
@@ -278,6 +286,7 @@ pub async fn dispatch(
                             &sandbox.workspace,
                             &sandbox.permissions.folders,
                         ),
+                        _ if reading::TOOLS.contains(&name) => reading::run(name, &resolved, args).await,
                         _ => unreachable!(),
                     };
                     outcome.unwrap_or_else(|e| format!("ERROR: {e}"))
