@@ -60,8 +60,10 @@ Deliverable: chat with Kuldur and watch its work live.
 Decisions (2026-12-06): Kuldur drives its own visible Chrome/Edge window over the
 DevTools protocol (no OpenCLI). It uses a separate profile with none of the owner's
 logins. The owner can take over at any time. Kuldur runs one job at a time (the 30B
-model uses nearly all RAM); there are no background jobs, no spoken replies and no
-always-on listening.
+model uses nearly all RAM); there are no background jobs.
+"No spoken replies and no always-on listening" was part of this and was revised on
+2026-12-23 at the owner's request: see "Live" below. Nothing listens or watches unless
+the owner has switched it on.
 
 - [x] Launch a dedicated browser window with its own profile; tools to open/close tabs,
       navigate, read page text, click and type (screenshots not yet implemented).
@@ -73,8 +75,8 @@ always-on listening.
 - [x] Test hostile pages that request commands, writes or permission changes.
 - [ ] Save findings: works today through write_file into allowed folders; a dedicated note tool comes with M4.
 - [~] Voice dictation: record in the workbench, transcribe locally (Whisper) into the
-      message box for review; audio never leaves the machine. Code is in place;
-      whisper.cpp and a model still need installing and a live test. Measure RAM first.
+      message box for review; audio never leaves the machine. whisper.cpp and
+      the base model are installed; recording from a real microphone still needs a test.
 
 Deliverable: safe, step-by-step local web research, with dictation.
 
@@ -85,6 +87,18 @@ Deliverable: safe, step-by-step local web research, with dictation.
 - [x] Settings: permissions, memory/disk usage, model and voice.
 - [x] llama.cpp backend for hosting the model on another machine.
 - [ ] Owner walkthrough with the live model.
+
+## Live: seeing and hearing (2026-12-23)
+
+- [x] Captions of the computer's sound and the microphone, a second or so behind.
+- [x] Follow one window or the main screen: text first, the vision model only when text
+      says too little.
+- [x] A short timeline in memory that goes along with messages; nothing on disk.
+- [x] Hands-free messages, and replies read aloud by a voice on this computer (off by default).
+- [x] Only the owner starts it; a bar with Stop shows while anything is on.
+- [ ] Try it with a live chat and vision model, and with a real microphone.
+- [ ] macOS and Linux (they say "not available yet").
+- [ ] Choose a second monitor; hands-free with headphones while something plays.
 
 ## M4 — Brain
 

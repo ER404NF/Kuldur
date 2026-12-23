@@ -290,3 +290,15 @@ a.primary-button { text-decoration: none; border-radius: 8px; }
 .desktop-bar[data-state="paused"] .desktop-dot { animation: none; opacity: 0.5; }
 @keyframes desktop-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .desktop-dot { animation: none; } }
+
+/* Live: seeing and listening */
+#watch-open[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.watch-form { display: grid; gap: 12px; }
+.watch-form fieldset { display: grid; gap: 6px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.watch-form legend { padding: 0 4px; font-weight: 600; }
+.watch-form .under { margin-left: 22px; }
+.watch-form .field { display: grid; gap: 4px; }
+.watch-form select { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.captions { list-style: none; margin: 12px 0 0; padding: 0; max-height: 45vh; overflow-y: auto; }
+.captions li { padding: 5px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.captions .who { display: block; color: var(--muted); font-size: 12px; }

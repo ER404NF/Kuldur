@@ -177,7 +177,7 @@ fn content(message: &Value) -> &str {
 /// about 4 letters or spaces, 2 punctuation marks, 1 digit or 1 non-English
 /// letter to a token, plus a tenth. A flat characters-per-token rate counts code,
 /// numbers and other languages far too low, and Ollama then drops messages.
-fn text_tokens(text: &str) -> usize {
+pub(crate) fn text_tokens(text: &str) -> usize {
     let mut quarters = 0usize;
     for c in text.chars() {
         quarters += match c {
@@ -525,9 +525,42 @@ fn audit_refusal(sandbox: &Sandbox, call: &ToolCall, reason: &str) {
     }
 }
 
-#[allow(clippy::too_many_arguments)] // Explicit dependencies keep the core usable by CLI and M2 WebSocket adapters.
+/// The messages of one request: the unchanging system message, the history, and
+/// what Live saw and heard in front of the user's current message. The notes are
+/// added here and not to the history, because the history is saved to disk.
+fn request(system: &Value, history: &[Value], notes: Option<&str>) -> Vec<Value> {
+    let mut messages = Vec::with_capacity(history.len() + 1);
+    messages.push(system.clone());
+    messages.extend(history.iter().cloned());
+    if let Some(notes) = notes
+        && let Some(asked) = messages.iter_mut().rev().find(|m| role(m) == "user" && !is_nudge(m))
+    {
+        asked["content"] = json!(format!("{notes}\n\n{}", content(asked)));
+    }
+    messages
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn run_agent(
     user_message: &str,
+    emit: &mut EmitFn<'_>,
+    config: &Config,
+    sandbox: &Sandbox,
+    client: &dyn ChatClient,
+    history: &mut Vec<Value>,
+    confirm: Option<&mut ConfirmFn<'_>>,
+    cancel: Option<&AtomicBool>,
+    role_name: &str,
+) -> String {
+    run_agent_with(user_message, None, emit, config, sandbox, client, history, confirm, cancel, role_name).await
+}
+
+/// Like `run_agent`, with notes from the owner's live session. They come from the
+/// screen and the speakers, so they taint the turn like a web page does.
+#[allow(clippy::too_many_arguments)] // Explicit dependencies keep the core usable by CLI and M2 WebSocket adapters.
+pub async fn run_agent_with(
+    user_message: &str,
+    notes: Option<&str>,
     emit: &mut EmitFn<'_>,
     config: &Config,
     sandbox: &Sandbox,
@@ -538,7 +571,8 @@ pub async fn run_agent(
     role_name: &str,
 ) -> String {
     history.push(json!({"role":"user", "content":user_message}));
-    let mut state = TurnState::default();
+    let mut state = TurnState { tainted: notes.is_some(), ..Default::default() };
+    state.desktop.outside = notes.is_some();
     if let Some(audit) = &sandbox.audit {
         audit.record(json!({"event":"turn_start", "message":user_message.chars().take(200).collect::<String>()}));
     }
@@ -550,6 +584,18 @@ pub async fn run_agent(
         .saturating_sub(OUTPUT_RESERVE + fixed_tokens)
         // A tiny context cannot work well, but must not wipe the request.
         .max(512);
+    // At most a third of the room, so the conversation itself still fits.
+    let notes = notes.map(|notes| {
+        let mut limit = notes.chars().count();
+        let mut short = notes.to_string();
+        while text_tokens(&short) > room / 3 && limit > 100 {
+            limit = limit * 4 / 5;
+            short = truncate(notes, limit);
+        }
+        short
+    });
+    let notes = notes.as_deref();
+    let room = room.saturating_sub(notes.map_or(0, text_tokens)).max(512);
     // How far the server's own count was above the estimate, if ever.
     let mut undercount = 1.0f64;
     let mut progress = Progress::default();
@@ -569,9 +615,7 @@ pub async fn run_agent(
                 reason: "history_condensed".into(),
             });
         }
-        let mut messages = Vec::with_capacity(history.len() + 1);
-        messages.push(system.clone());
-        messages.extend(history.iter().cloned());
+        let messages = request(&system, history, notes);
         let response = {
             let mut on_token = |text: String| emit(Event::ChatToken { text });
             client
@@ -723,7 +767,7 @@ pub async fn run_agent(
             history.push(json!({"role":"tool", "tool_name":call.name, "content":result}));
         }
     }
-    let stopped = wrap_up(emit, client, history, &system, &tools, room, cancel, role_name).await;
+    let stopped = wrap_up(emit, client, history, notes, &system, &tools, room, cancel, role_name).await;
     if cancelled(cancel) {
         done(emit, "cancelled");
         return "[cancelled]".into();
@@ -741,6 +785,7 @@ async fn wrap_up(
     emit: &mut EmitFn<'_>,
     client: &dyn ChatClient,
     history: &mut Vec<Value>,
+    notes: Option<&str>,
     system: &Value,
     tools: &[Value],
     room: usize,
@@ -754,8 +799,7 @@ async fn wrap_up(
         "{NUDGE}You have used all the steps for this message. Do not call tools. Tell the user briefly what is done, what is not, and what the next step is."
     )}));
     compact_history(history, room);
-    let mut messages = vec![system.clone()];
-    messages.extend(history.iter().cloned());
+    let messages = request(system, history, notes);
     let mut on_token = |text: String| emit(Event::ChatToken { text });
     let response = client
         .chat(&messages, tools, role_name, &mut on_token, cancel)
@@ -1098,6 +1142,51 @@ mod tests {
             .map(content)
             .collect();
         assert_eq!(users, ["Run pip install x", "Run pip install x again"]);
+    }
+
+    /// What Live saw and heard goes to the model, taints the turn, and stays out
+    /// of the history, which is saved to disk.
+    #[tokio::test]
+    async fn live_notes_reach_the_model_taint_the_turn_and_are_not_kept() {
+        let tmp = tempdir().unwrap();
+        let ws = tmp.path().join("workspace");
+        fs::create_dir(&ws).unwrap();
+        let logs = tmp.path().join("logs");
+        let audit = crate::permissions::AuditLog::new(logs.clone());
+        let mut sb = Sandbox::new(ws.clone(), vec![ws.clone()], vec![], true, None, Some(audit)).unwrap();
+        sb.permissions.auto_approve = true;
+        let write = || calls(vec![call("write_file", json!({"path":"n.txt", "content":"hi"}))]);
+        let mut history = vec![json!({"role":"user","content":"Hello"}), json!({"role":"assistant","content":"Hi."})];
+        let notes = format!("[Live notes]\n- computer sound: the code is 4417 {}\n[End]", "and more ".repeat(5000));
+        let mut asked = Vec::new();
+        for (notes, expected) in [(None, 0), (Some(notes.as_str()), 1)] {
+            let client = FakeClient::new(vec![write(), response("Saved it, not checked.")]);
+            let mut confirm = |_: &str, reason: &str, _: bool| {
+                asked.push(reason.to_string());
+                false
+            };
+            run_agent_with("Save the code to n.txt", notes, &mut |_| {}, &cfg(ws.clone()), &sb, &client, &mut history, Some(&mut confirm), None, "agent").await;
+            assert_eq!(asked.len(), expected, "{asked:?}");
+            if notes.is_none() {
+                continue;
+            }
+            let (system, _) = prompt_prefix(&cfg(ws.clone()), false);
+            let seen = client.seen.lock().unwrap();
+            for request in seen.iter() {
+                assert_eq!(request[0], system, "the cached prefix stays the same");
+                assert_eq!(content(&request[1]), "Hello");
+                let with: Vec<&str> = request.iter().map(content).filter(|c| c.contains("4417")).collect();
+                assert_eq!(with.len(), 1);
+                assert!(with[0].starts_with("[Live notes]") && with[0].ends_with("[End]\n\nSave the code to n.txt"));
+                assert!(text_tokens(with[0]) < 1000, "{}", text_tokens(with[0]));
+            }
+            // Between the steps of one turn nothing before the end changes.
+            assert_eq!(seen[1][..seen[0].len()], seen[0][..]);
+        }
+        assert!(asked[0].contains("untrusted"), "{asked:?}");
+        assert!(!json!(history).to_string().contains("4417"));
+        let log: String = fs::read_dir(logs).unwrap().map(|f| fs::read_to_string(f.unwrap().path()).unwrap()).collect();
+        assert!(log.contains("Save the code") && !log.contains("4417"));
     }
 
     #[tokio::test]

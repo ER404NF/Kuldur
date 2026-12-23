@@ -20,6 +20,7 @@ pub mod system;
 pub mod tools;
 pub mod updater;
 pub mod voice;
+pub mod watch;
 
 pub const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
