@@ -50,13 +50,7 @@ jobs:
           set -euxo pipefail
           mkdir -p whisper-bundle && printf '#!/bin/sh\n' > whisper-bundle/whisper-cli
           export VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
-          ruby -ryaml -e '
-            steps = YAML.load_file(".github/workflows/release.yml", aliases: true)["jobs"]["macos"]["steps"]
-            text = steps.find { |s| s["name"] == "Build app and package" }["run"]
-            text = text.gsub("${{ matrix.target }}", "aarch64-apple-darwin").gsub("${{ matrix.arch }}", "arm64")
-            text = text.gsub(/\$\{\{ matrix\.target == .*? \}\}/, "aarch64")
-            abort "unknown expression" if text.include?("${{")
-            File.write("package.sh", text)'
+          ruby packaging/mac-check.rb > package.sh
           bash package.sh
           cargo build --target x86_64-apple-darwin
       - name: Install over 0.3.0 and keep the chats
