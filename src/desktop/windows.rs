@@ -58,7 +58,7 @@ use windows::{
     core::{BOOL, BSTR, GUID, HSTRING, Interface, PCWSTR, PWSTR, w},
 };
 
-use super::{Access, App, Area, Click, Combo, Control, Frame, Guard, Input, Owner, Page, Place, Rect, Screen, Window, access};
+use super::{Access, App, Area, Click, Combo, Control, Frame, Guard, Input, Owner, Page, Place, Rect, Screen, Window, access, pick};
 
 /// Marks Kuldur's own input, so everything else counts as the owner's.
 const TAG: usize = 0x4B55_4C44;
@@ -1153,23 +1153,6 @@ fn apps() -> windows::core::Result<Vec<App>> {
                 target: item.cast::<IShellItem2>().map_or(String::new(), |i| take(i.GetString(&LINK_TARGET))).to_lowercase(),
             });
         }
-    }
-}
-
-/// The entry meant by `name`: the exact name, else the only one that contains it.
-fn pick(apps: Vec<App>, name: &str) -> Result<App, String> {
-    let wanted = name.trim().to_lowercase();
-    if wanted.is_empty() {
-        return Err("give the program's name in text".into());
-    }
-    if let Some(app) = apps.iter().find(|a| a.name.to_lowercase() == wanted) {
-        return Ok(app.clone());
-    }
-    let near: Vec<App> = apps.into_iter().filter(|a| a.name.to_lowercase().contains(&wanted)).collect();
-    match near.as_slice() {
-        [only] => Ok(only.clone()),
-        [] => Err(format!("there is no program called \"{name}\" in the Start menu")),
-        many => Err(format!("which one: {}?", many.iter().take(8).map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "))),
     }
 }
 

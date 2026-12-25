@@ -2,8 +2,9 @@
 //!
 //! This file holds what does not depend on the system: which programs are off
 //! limits, which keys are refused, what a job remembers, and the [`Screen`]
-//! interface. `desktop/windows.rs` does the real work; other systems answer that
-//! it is not available yet. The tools in `tools/desktop.rs` sit on top.
+//! interface. `desktop/windows.rs` and `desktop/macos.rs` do the real work, the
+//! latter with its own rules in `desktop/macos_rules.rs`; other systems answer
+//! that it is not available yet. The tools in `tools/desktop.rs` sit on top.
 //!
 //! Capturing ([`capture`], [`Frame`]) is kept general so live screen viewing can
 //! reuse it. Callers must ask the owner first: nothing here asks.
@@ -11,6 +12,7 @@
 use std::{
     collections::{BTreeSet, HashMap},
     io::Cursor,
+    ops::Range,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -21,20 +23,36 @@ use std::{
 #[cfg(windows)]
 #[path = "desktop/windows.rs"]
 mod native;
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "desktop/macos.rs"]
+mod native;
+#[cfg(not(any(windows, target_os = "macos")))]
 #[path = "desktop/other.rs"]
 mod native;
+#[cfg(any(target_os = "macos", test))]
+#[path = "desktop/macos_rules.rs"]
+mod macos_rules;
 
 /// Whether this system can be seen and used at all.
-pub const AVAILABLE: bool = cfg!(windows);
-pub const UNAVAILABLE: &str = "using the desktop is only available on Windows for now, not on this system yet";
+pub const AVAILABLE: bool = cfg!(any(windows, target_os = "macos"));
+pub const UNAVAILABLE: &str = "using the desktop is only available on Windows and macOS for now, not on this system yet";
 
 /// The real desktop.
 pub fn screen() -> Arc<dyn Screen> {
     Arc::new(native::Native)
 }
 
-/// A place on the whole desktop in real pixels, over all monitors.
+/// What the owner must still allow in the system's own settings before the desktop
+/// can be used. `None` when nothing is missing. Only macOS asks for this.
+pub fn missing_permission() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return native::missing();
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// A place on the whole desktop, over all monitors: in real pixels on Windows and
+/// in points on macOS, where a pixel can be half a point.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Rect {
     pub left: i32,
@@ -76,13 +94,15 @@ pub struct Window {
     /// The program's own name for people, such as "Notepad".
     pub name: String,
     /// The name the program was built with, which renaming its file does not change.
+    /// On macOS its bundle id, in lower case.
     pub original: String,
+    /// The window class; on macOS the kind of window (`macos_rules::kind_of_layer`).
     pub class: String,
     pub title: String,
     pub rect: Rect,
     pub minimized: bool,
     pub front: bool,
-    /// Runs with administrator rights although Kuldur does not.
+    /// Runs with administrator rights, or on macOS as another user, although Kuldur does not.
     pub elevated: bool,
 }
 
@@ -105,7 +125,7 @@ impl Window {
     }
 }
 
-/// A program that can be opened, from the Start menu.
+/// A program that can be opened, from the Start menu or the Applications folders.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct App {
     pub name: String,
@@ -117,7 +137,7 @@ pub struct App {
 /// One control of a window as the program describes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Control {
-    /// Identity while the window lives, from UI Automation.
+    /// Identity while the window lives, from UI Automation or `macos.rs`.
     pub id: Vec<i32>,
     pub kind: &'static str,
     pub name: String,
@@ -170,29 +190,47 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// Paint places black. `hidden` is in desktop pixels.
+    /// Pixels per unit of `rect`, across and down. Not 1 on Retina screens.
+    fn scale(&self) -> (f64, f64) {
+        let along = |pixels: u32, size: i32| if pixels == 0 || size <= 0 { 1.0 } else { f64::from(pixels) / f64::from(size) };
+        (along(self.width, self.rect.width()), along(self.height, self.rect.height()))
+    }
+
+    /// The columns and rows of the picture a place takes up: every pixel it
+    /// touches when `outwards`, else only the ones wholly inside.
+    fn pixels(&self, place: &Rect, outwards: bool) -> (Range<usize>, Range<usize>) {
+        let (across, down) = self.scale();
+        let span = |from: i32, to: i32, scale: f64, max: u32| {
+            let (from, to) = (f64::from(from) * scale, f64::from(to) * scale);
+            let (from, to) = if outwards { (from.floor(), to.ceil()) } else { (from.ceil(), to.floor()) };
+            let (from, to) = (from.clamp(0.0, f64::from(max)) as usize, to.clamp(0.0, f64::from(max)) as usize);
+            from..to.max(from)
+        };
+        (
+            span(place.left.saturating_sub(self.rect.left), place.right.saturating_sub(self.rect.left), across, self.width),
+            span(place.top.saturating_sub(self.rect.top), place.bottom.saturating_sub(self.rect.top), down, self.height),
+        )
+    }
+
+    /// Paint places black. `hidden` is in desktop coordinates.
     pub fn hide(&mut self, hidden: &[Rect]) {
         for rect in hidden {
-            let clamp = |value: i32, max: u32| value.clamp(0, max as i32) as usize;
-            let (left, right) = (clamp(rect.left - self.rect.left, self.width), clamp(rect.right - self.rect.left, self.width));
-            let (top, bottom) = (clamp(rect.top - self.rect.top, self.height), clamp(rect.bottom - self.rect.top, self.height));
-            for y in top..bottom {
+            let (columns, rows) = self.pixels(rect, true);
+            for y in rows {
                 let row = y * self.width as usize;
-                self.rgb[(row + left) * 3..(row + right.max(left)) * 3].fill(0);
+                self.rgb[(row + columns.start) * 3..(row + columns.end) * 3].fill(0);
             }
         }
     }
 
     /// Paint everything black that lies in none of the `windows`: the desktop itself.
     fn hide_outside(&mut self, windows: &[Rect]) {
-        let (left, width) = (self.rect.left, self.width as usize);
-        for (row, line) in self.rgb.chunks_exact_mut(width.max(1) * 3).enumerate() {
-            let y = self.rect.top + row as i32;
+        let width = self.width as usize;
+        let places: Vec<_> = windows.iter().map(|w| self.pixels(w, false)).collect();
+        for (y, line) in self.rgb.chunks_exact_mut(width.max(1) * 3).enumerate() {
             let mut inside = vec![false; width];
-            for rect in windows.iter().filter(|r| (r.top..r.bottom).contains(&y)) {
-                let clamp = |x: i32| (x - left).clamp(0, width as i32) as usize;
-                let (from, to) = (clamp(rect.left), clamp(rect.right));
-                inside[from..to.max(from)].fill(true);
+            for (columns, _) in places.iter().filter(|(_, rows)| rows.contains(&y)) {
+                inside[columns.clone()].fill(true);
             }
             line.as_chunks_mut::<3>().0.iter_mut().zip(inside).filter(|(_, inside)| !inside).for_each(|(pixel, _)| pixel.fill(0));
         }
@@ -261,7 +299,7 @@ impl Default for Owner {
 }
 
 impl Owner {
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     fn on_end(&self, end: impl FnOnce() + Send + 'static) {
         if let Ok(mut slot) = self.end.lock() {
             *slot = Some(Box::new(end));
@@ -347,7 +385,7 @@ pub trait Screen: Send + Sync {
 /// A picture of an area with everything Kuldur may not see painted black.
 pub fn capture(screen: &dyn Screen, area: Area) -> Result<Frame, String> {
     if let Area::Window(_) = area {
-        // Windows draws only the window itself, not what lies on top of it.
+        // Only the window itself is drawn, not what lies on top of it.
         return screen.capture(area);
     }
     // Before and after, in case one is opened or moved in between.
@@ -366,8 +404,13 @@ pub fn capture(screen: &dyn Screen, area: Area) -> Result<Frame, String> {
     Ok(frame)
 }
 
-/// The desktop with its icons. Only Windows' own counts, not a program using the name.
+/// The desktop with its icons. On Windows only its own counts, not a program using
+/// the name. On macOS the system itself says what lies at the height of the desktop.
 fn is_background(window: &Window) -> bool {
+    #[cfg(any(target_os = "macos", test))]
+    if is_mac(&window.path) {
+        return window.class == macos_rules::DESKTOP;
+    }
     matches!(window.class.as_str(), "Progman" | "WorkerW") && stem(window.file()).eq_ignore_ascii_case("explorer")
 }
 
@@ -462,6 +505,18 @@ fn names_access(names: &[&str]) -> Access {
     }
 }
 
+/// Whether a program's path is one of macOS, so that its rules apply. Going by the
+/// path lets the tests check them on every system.
+#[cfg(any(target_os = "macos", test))]
+fn is_mac(path: &str) -> bool {
+    path.starts_with('/')
+}
+
+/// Kuldur's workbench runs in a browser window; its approvals are for the owner.
+fn is_own_title(title: &str) -> bool {
+    title == "Kuldur" || title.starts_with("Kuldur - ") || title.starts_with("Kuldur \u{2014} ")
+}
+
 /// What Kuldur may do with a window. Anything it cannot identify is refused.
 pub fn access(window: &Window) -> Access {
     let class = window.class.as_str();
@@ -469,7 +524,14 @@ pub fn access(window: &Window) -> Access {
     if window.pid == std::process::id() {
         return Access::Refused(OWN);
     }
-    if window.path.is_empty() || window.elevated {
+    if window.path.is_empty() {
+        return Access::Refused(ADMIN);
+    }
+    #[cfg(any(target_os = "macos", test))]
+    if is_mac(&window.path) {
+        return macos_rules::access(window);
+    }
+    if window.elevated {
         return Access::Refused(ADMIN);
     }
     if matches!(class, "ConsoleWindowClass" | "PseudoConsoleWindow" | "CASCADIA_HOSTING_WINDOW_CLASS" | "mintty" | "PuTTY" | "VirtualConsoleClass" | "TscShellContainerClass") {
@@ -483,8 +545,7 @@ pub fn access(window: &Window) -> Access {
     }
     let by_name = names_access(&[window.file(), &window.name, &window.original]);
     let browser = by_name == Access::Read(BROWSER) || class == "MozillaWindowClass";
-    // Kuldur's workbench runs in a browser window; its approvals are for the owner.
-    if browser && (title == "Kuldur" || title.starts_with("Kuldur - ") || title.starts_with("Kuldur \u{2014} ")) {
+    if browser && is_own_title(title) {
         return Access::Refused(OWN);
     }
     match by_name {
@@ -495,8 +556,12 @@ pub fn access(window: &Window) -> Access {
     }
 }
 
-/// Whether a Start menu entry may be opened: only programs Kuldur may also use.
+/// Whether a program may be opened: only those Kuldur may also use.
 pub fn app_access(app: &App) -> Result<(), &'static str> {
+    #[cfg(any(target_os = "macos", test))]
+    if is_mac(&app.target) {
+        return macos_rules::app_access(app);
+    }
     let file = app.target.rsplit(['\\', '/']).next().unwrap_or("");
     let id = app.id.to_ascii_lowercase();
     if ["terminal", "windows.immersivecontrolpanel", "sechealthui", "canonicalgroup", "remotedesktop", "windowssubsystem"].iter().any(|p| id.contains(p)) {
@@ -512,6 +577,24 @@ pub fn app_access(app: &App) -> Result<(), &'static str> {
     }
 }
 
+/// The entry meant by `name`: the exact name, else the only one that contains it.
+#[cfg(any(windows, target_os = "macos", test))]
+fn pick(apps: Vec<App>, name: &str) -> Result<App, String> {
+    let wanted = name.trim().to_lowercase();
+    if wanted.is_empty() {
+        return Err("give the program's name in text".into());
+    }
+    if let Some(app) = apps.iter().find(|a| a.name.to_lowercase() == wanted) {
+        return Ok(app.clone());
+    }
+    let near: Vec<App> = apps.into_iter().filter(|a| a.name.to_lowercase().contains(&wanted)).collect();
+    match near.as_slice() {
+        [only] => Ok(only.clone()),
+        [] => Err(format!("there is no program called \"{name}\" on this computer")),
+        many => Err(format!("which one: {}?", many.iter().take(8).map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
 // ---------------------------------------------------------------- keys
 
 /// One key with the keys held down with it. `key` is a Windows virtual key code.
@@ -523,15 +606,25 @@ pub struct Combo {
     pub key: u16,
 }
 
-/// Read keys such as "ctrl+s", and refuse the ones Windows itself answers:
+/// Read keys such as "ctrl+s", and refuse the ones the system itself answers:
 /// they would leave the approved program.
 pub fn parse_keys(text: &str) -> Result<Combo, String> {
+    parse_for(text, cfg!(target_os = "macos"))
+}
+
+/// On a Mac "ctrl" and "cmd" both mean Command; see `macos_rules::held`.
+fn parse_for(text: &str, mac: bool) -> Result<Combo, String> {
     let mut combo = Combo::default();
     let lower = text.trim().to_ascii_lowercase();
     let mut parts: Vec<&str> = lower.split('+').map(str::trim).collect();
     let key = parts.pop().filter(|k| !k.is_empty()).ok_or("give keys in text, such as enter or ctrl+s")?;
+    #[cfg(any(target_os = "macos", test))]
+    let mut command = false;
     for part in parts {
         match part {
+            #[cfg(any(target_os = "macos", test))]
+            "cmd" | "command" | "meta" | "super" if mac => command = true,
+            "option" | "opt" if mac => combo.alt = true,
             "ctrl" | "control" | "strg" => combo.ctrl = true,
             "alt" => combo.alt = true,
             "shift" => combo.shift = true,
@@ -567,6 +660,10 @@ pub fn parse_keys(text: &str) -> Result<Combo, String> {
             _ => return Err(format!("unknown key '{key}'")),
         },
     };
+    #[cfg(any(target_os = "macos", test))]
+    if mac {
+        return macos_rules::settle(combo, command);
+    }
     let switches = (combo.alt && matches!(combo.key, 0x09 | 0x1B)) || (combo.ctrl && combo.key == 0x1B);
     if switches || (combo.ctrl && combo.alt) {
         return Err("that shortcut belongs to Windows, not to the program, so it is not allowed".into());

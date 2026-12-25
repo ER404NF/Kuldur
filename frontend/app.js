@@ -961,8 +961,10 @@
     $("#area-permissions").replaceChildren(...Object.entries(labels).map(([field, label]) => levelSelect(label, document.areas[field], field)));
     if (state.info?.desktop === false) {
       $('#area-permissions [data-field="desktop"]').disabled = true;
-      $("#desktop-note").textContent = "Desktop control is not available on this system yet, only on Windows.";
+      $("#desktop-note").textContent = "Desktop control is not available on this system yet, only on Windows and macOS.";
     }
+    $("#desktop-missing").textContent = state.info?.desktop_missing || "";
+    $("#desktop-missing").hidden = !state.info?.desktop_missing;
     $("#folder-permissions").textContent = "";
     document.folders.forEach(addFolder);
     $("#save-permissions").disabled = false;
@@ -1036,6 +1038,7 @@
     if (!$("#settings").open) $("#settings").showModal();
     if (page === "permissions") {
       permissionsStatus("");
+      state.info = await api("/api/info"); // macOS permissions change while Kuldur runs
       renderPermissions(await api("/api/permissions"));
     } else if (page === "models") await renderModels();
     else if (page === "setup") await renderSetup();
