@@ -439,7 +439,7 @@ impl Sandbox {
         }
         // Mouse, keyboard and screen access belong to the desktop tools, which
         // have their own permission and refusals.
-        let desktop = Regex::new(r"(?i)\bsendkeys\b|\bsendinput\b|\bmouse_event\b|\bkeybd_event\b|\bsetcursorpos\b|\bappactivate\b|\buiautomationclient\b|\bcopyfromscreen\b|\bpyautogui\b|\bpywinauto\b|\bpynput\b|\bautohotkey\b|\bxdotool\b|\bcliclick\b").unwrap();
+        let desktop = Regex::new(r"(?i)\bsendkeys\b|\bsendinput\b|\bmouse_event\b|\bkeybd_event\b|\bsetcursorpos\b|\bappactivate\b|\buiautomationclient\b|\bcopyfromscreen\b|\bpyautogui\b|\bpywinauto\b|\bpynput\b|\bautohotkey\b|\bxdotool\b|\bcliclick\b|\bscreencapture\b").unwrap();
         if desktop.is_match(command) {
             return Verdict::human("controls the mouse, keyboard or screen from the terminal");
         }

@@ -1,0 +1,81 @@
+# Builds, installs and opens the Mac app without releasing anything.
+name: Mac check
+
+on:
+  push:
+    branches: ["test/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo test --lib
+
+  lint-and-test:
+    runs-on: macos-15
+    steps:
+      - run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo test --lib
+        if: ${{ !cancelled() }}
+      - name: Look at the runner's own screen
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: cargo test --lib real_mac_screen_can_be_listed_and_pictured -- --ignored --nocapture
+
+  app:
+    runs-on: macos-15
+    steps:
+      - run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "x86_64-apple-darwin,aarch64-apple-darwin" }
+      - name: Package exactly as a release does
+        run: |
+          set -euxo pipefail
+          mkdir -p whisper-bundle && printf '#!/bin/sh\n' > whisper-bundle/whisper-cli
+          export VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
+          ruby -ryaml -e '
+            steps = YAML.load_file(".github/workflows/release.yml", aliases: true)["jobs"]["macos"]["steps"]
+            text = steps.find { |s| s["name"] == "Build app and package" }["run"]
+            text = text.gsub("${{ matrix.target }}", "aarch64-apple-darwin").gsub("${{ matrix.arch }}", "arm64")
+            text = text.gsub(/\$\{\{ matrix\.target == .*? \}\}/, "aarch64")
+            abort "unknown expression" if text.include?("${{")
+            File.write("package.sh", text)'
+          bash package.sh
+          cargo build --target x86_64-apple-darwin
+      - name: Install over 0.3.0 and keep the chats
+        run: |
+          set -euxo pipefail
+          curl -fsSLO https://github.com/${{ github.repository }}/releases/download/v0.3.0/Kuldur-0.3.0-macos-arm64.pkg
+          sudo installer -pkg Kuldur-0.3.0-macos-arm64.pkg -target /
+          data=/Applications/Kuldur.app/Contents/Resources
+          mkdir -p "$data/data/chats" && echo keep > "$data/data/chats/marker.json" && echo "auto_approve: false" > "$data/config/permissions.yaml"
+          sudo installer -pkg dist/Kuldur-*-macos-arm64.pkg -target /
+          find /Applications/Kuldur.app -maxdepth 4 | head -40
+          test -f "$data/data/chats/marker.json"
+          test -f "$data/config/permissions.yaml"
+      - name: Open the app
+        if: ${{ !cancelled() }}
+        run: |
+          set -x
+          open /Applications/Kuldur.app
+          for i in $(seq 20); do curl -fs http://127.0.0.1:8765/api/health && break; sleep 1; done
+          ps aux | grep -i "[k]uldur"
+          curl -fsS http://127.0.0.1:8765/api/info
+          curl -fsS http://127.0.0.1:8765/api/permissions

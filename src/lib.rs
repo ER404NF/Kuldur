@@ -37,7 +37,14 @@ pub fn runtime_root() -> std::path::PathBuf {
     {
         return parent.to_path_buf();
     }
-    std::path::PathBuf::from(ROOT)
+    mac_bundle().unwrap_or_else(|| ROOT.into())
+}
+
+/// The data folder inside Kuldur.app, when this program is the app's own.
+pub fn mac_bundle() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok().filter(|_| cfg!(target_os = "macos"))?;
+    let resources = exe.parent()?.parent()?.join("Resources");
+    resources.join("config/config.example.yaml").is_file().then_some(resources)
 }
 
 /// Pick the TLS provider for https requests (updates, model downloads).

@@ -22,7 +22,7 @@ Current as of 2026-12-13. M1, M1.5, M2 and the M3 browser are committed
 - `src/voice.rs`: dictation through a local `whisper-cli`.
 - `src/watch.rs`, `src/watch/`: Live, the owner's real-time seeing and hearing. `watch.rs` holds the session and its start rules, `cut.rs` cuts sound at pauses, `listen.rs` the waiting list, captions and hands-free, `sound.rs` Windows recording, `see.rs` watching a window or screen, `timeline.rs` the memory. `src/server/watch.rs` is `/ws/live`. (`src/live.rs` is something else: the live browser view.)
 - `src/documents.rs`, `src/media.rs`, `src/tools/reading.rs`: `read_document`, `look_at_image` and `watch_media` (needs ffmpeg). File text is untrusted and taints the turn.
-- `src/desktop.rs`, `src/desktop/`, `src/tools/desktop.rs`: `desktop_look` and `desktop_act`. `desktop.rs` holds the rules, `windows.rs` the screen and input; other systems answer "not available yet". Live checks on a test window: `cargo test --lib real_window -- --ignored --nocapture --test-threads=1` (moves the mouse for about a minute).
+- `src/desktop.rs`, `src/desktop/`, `src/tools/desktop.rs`: `desktop_look` and `desktop_act`. `desktop.rs` holds the rules, `windows.rs` and `macos.rs` the screen and input, `macos_rules.rs` the macOS lists and mappings; Linux answers "not available yet". Live checks on a test window: `cargo test --lib real_window -- --ignored --nocapture --test-threads=1` (moves the mouse for about a minute).
 - `src/server/upload.rs`: chat attachments, stored in `workspace/attachments/<chat id>/`.
 - `src/updater.rs`: GitHub Release checks, SHA-256 verification and self-restart.
 - `frontend/`: dependency-free workbench (sidebar, chat, activity panel, settings).
@@ -111,7 +111,11 @@ The updater repository is embedded by CI from `github.repository`. A local build
 - Live with a real microphone, with a live chat model, and with a live vision model.
 - The browser tools with the live model. They are tested against fixture pages and a few real sites, not driven by a model.
 - Desktop control with a live chat or vision model, with several monitors or mixed
-  scaling, and a build on macOS or Linux.
+  scaling.
+- Desktop control on macOS. `macos.rs` was type-checked on Windows against the real
+  `objc2` crates, but never linked or run on a Mac. Test list: `docs/MAC_SETUP.md`.
+- Kuldur.app now starts `kuldur` directly instead of through a script, so that macOS ties
+  the permissions to the app. Not tried on a Mac yet.
 - The coding tools with a live model (tested through `dispatch` only), and their
   Unix process handling (written, not compiled or run on this laptop).
 

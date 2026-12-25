@@ -58,10 +58,14 @@ pub(super) async fn windows(
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     check(&state, &headers, peer)?;
+    let voice = Whisper::locate(&state.root).is_some();
+    // Desktop control may work where Live does not.
+    if !watch::AVAILABLE {
+        return Ok(Json(json!({"available": false, "voice": voice, "windows": [], "why": watch::UNAVAILABLE})));
+    }
     let found = tokio::task::spawn_blocking(|| desktop::screen().windows())
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let voice = Whisper::locate(&state.root).is_some();
     Ok(Json(match found {
         Ok(windows) => json!({
             "available": watch::AVAILABLE, "voice": voice,
@@ -69,7 +73,6 @@ pub(super) async fn windows(
                 "id": w.id, "program": w.label(), "title": w.title.chars().take(80).collect::<String>(), "minimized": w.minimized,
             })).collect::<Vec<_>>(),
         }),
-        Err(_) if !watch::AVAILABLE => json!({"available": false, "voice": voice, "windows": [], "why": watch::UNAVAILABLE}),
         Err(error) => return Err((StatusCode::INTERNAL_SERVER_ERROR, error)),
     }))
 }

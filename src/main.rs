@@ -161,7 +161,14 @@ async fn turn(
 #[tokio::main]
 async fn main() -> Result<()> {
     kuldur::init_tls();
-    let args = Args::parse();
+    // Opened by a double click on Kuldur.app: macOS passes no arguments. The app
+    // starts this program directly, because macOS ties the permissions for desktop
+    // control to the program an app starts, and a script in between breaks that.
+    let args = if std::env::args_os().len() == 1 && kuldur::mac_bundle().is_some() {
+        Args::parse_from(["kuldur", "--serve", "--open"])
+    } else {
+        Args::parse()
+    };
     if let Some(target) = &args.finish_update {
         return kuldur::updater::finish_update(
             target,
