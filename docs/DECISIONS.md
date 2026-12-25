@@ -17,7 +17,8 @@ Originally locked 2026-11-28; revised after the M0 benchmarks and the M1.5 desig
    model; pictures are only a fallback. The owner turns it on in Permissions. With
    "ask", a person approves each program once per job. Kuldur's own window, terminals,
    password managers, security and system settings and password fields are refused, and
-   browsers are read-only. Windows only for now.
+   browsers are read-only. macOS added 2026-12-25 with the same rules through its
+   Accessibility API; macOS itself also asks the owner for two permissions.
 5. **Permissions are user-owned** (`config/permissions.yaml`): per folder read/write/delete
    and per area (terminal, git, web, downloads, desktop) = off | ask | allow, plus an optional
    `auto_approve`. The agent cannot change them; its own settings, code and logs are

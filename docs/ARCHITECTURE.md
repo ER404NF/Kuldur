@@ -18,7 +18,7 @@ Rust / axum server          src/server.rs
           ├── project         check_project (tests or build, short verdict)
           └── desktop         desktop_look, desktop_act (only offered when allowed)
     │
-    ├── desktop control       src/desktop.rs (rules), src/desktop/windows.rs (screen, input)
+    ├── desktop control       src/desktop.rs (rules), src/desktop/windows.rs and macos.rs (screen, input)
     ├── Live                  src/watch.rs, src/watch/, src/server/watch.rs (no model tool)
     │
     ├── Ollama                localhost:11434
@@ -110,6 +110,11 @@ clearly hard coding or by the owner's choice. All requests to a model use the sa
   (per program, per job) can only come from a person, never `auto_approve` or `--yes`.
 - The window in front is checked right before every desktop input. The owner's own
   mouse or keyboard use pauses Kuldur, and Stop ends the input at once.
+- On macOS nothing on the desktop works until the owner has granted both Accessibility
+  and Screen Recording; Kuldur only checks and never asks for them. A program is known
+  by bundle id and path, and one without a bundle id or of another user is refused. A
+  screen picture is drawn from the allowed windows only, and then blacked out as on
+  Windows. While any program takes a password (secure input), Kuldur sends nothing.
 - Permission saves cannot race an active turn; new turns clone the newly validated
   sandbox only after the owner update completes.
 - Non-loopback serving requires `--allow-lan` plus `KULDUR_AUTH_TOKEN`. Successful login
@@ -161,3 +166,19 @@ window / screen ─► changed? ─► read its text ─► new lines ───�
   confirmation boundary.
 - LAN mode is authenticated but remains plain HTTP; use it only on a trusted network.
 - Memory and skills tools are not registered until their milestones are built.
+
+## Desktop control on macOS
+
+- `src/desktop/macos_rules.rs` holds everything that needs no Mac (lists, key codes,
+  words for controls, see-through windows) and is tested on every system.
+  `src/desktop/macos.rs` holds the calls to macOS.
+- Places are in points, one coordinate system for all monitors. A `Frame` may have more
+  pixels than points (Retina); `hide` converts and rounds outwards.
+- "ctrl" and "cmd" both mean Command, except Control+Tab. Letters are looked up in the
+  owner's keyboard layout.
+- Windows on another Space are not listed. The menu bar cannot be used, only shortcuts.
+- Kuldur's own input carries a mark; any other input counts as the owner's.
+- `_AXUIElementGetWindow` is a private macOS function, looked up while running. If a
+  later macOS drops it, reading and using windows fails with a message.
+- Pictures use `CGWindowListCreateImageFromArray`, deprecated since macOS 14. The
+  replacement, ScreenCaptureKit, takes single pictures only from macOS 14 on.

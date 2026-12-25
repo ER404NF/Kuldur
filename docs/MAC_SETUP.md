@@ -1,3 +1,54 @@
+# Kuldur on a Mac
+
+## Desktop control: what to switch on
+
+macOS gives a program the screen, mouse and keyboard only when you switch that on
+yourself. Kuldur cannot do it and never asks; Settings > Permissions in Kuldur says what
+is missing.
+
+1. Open System Settings > Privacy & Security > Accessibility, press +, choose Kuldur in
+   Applications and switch it on.
+2. Do the same under Screen & System Audio Recording (called Screen Recording before
+   macOS 15).
+3. Quit Kuldur and open it again from Applications.
+4. In Kuldur, set Desktop to Ask in Settings > Permissions.
+
+- **After an update** these permissions stop working, although the switches still look
+  on. Kuldur has no paid Apple signature, so macOS takes each version for a new program.
+  Remove Kuldur from both lists with -, add it again, then quit and open Kuldur.
+- **Coming from 0.3.0 or older**, install the new .pkg once. The updater inside Kuldur
+  replaces only the program, not the part of the app that starts it.
+- **Started from a terminal** (`cargo run`), macOS asks for the permissions of the
+  terminal, not of Kuldur. Do not leave them on there.
+- macOS 15 and later ask now and then whether Kuldur may keep recording the screen.
+
+### Test list for the first try
+
+Use TextEdit with an empty document and nothing private open.
+
+1. With Desktop on Ask but without the two permissions: the settings page and Kuldur's
+   answer both name what is missing.
+2. Ask "which programs are open?": the list matches, Terminal and System Settings say
+   "off limits", and Kuldur's own window is refused.
+3. Ask it to read the TextEdit window, type `Grüße, 你好 😀`, press ctrl+a, then ctrl+z.
+   Shortcuts must act as Command. Try z and y on your own keyboard layout.
+4. Click, double click, right click, scroll and drag in TextEdit or Calculator. On a
+   Retina screen and on a second monitor the clicks must land where they should.
+5. Move the mouse while it types: it must stop. Press Stop while it types: same.
+6. Open a window with a password field: Kuldur must refuse to use it. Put the cursor
+   into a password field of another program: Kuldur must not type anywhere.
+7. Ask what is on the screen with a password manager and Terminal open: both must be
+   black, as must the wallpaper, menu bar and Dock, but not the other windows.
+8. Ask it to open Calculator, then Terminal (refused). Minimize TextEdit and ask Kuldur
+   to use it.
+9. Try a program built on web technology, such as Slack or Spotify.
+
+For developers, with the permissions given to the terminal for this test only:
+
+```text
+cargo test --lib real_mac_screen -- --ignored --nocapture
+```
+
 # Running the model on the Mac mini (planned, not yet tried)
 
 Decided 2026-12-13: host the model on the Mac mini M4 (16 GB) so the laptop stays
