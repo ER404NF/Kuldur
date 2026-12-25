@@ -306,6 +306,9 @@ pub fn run(
             FileOp::Delete
         };
         verdict = verdict.combine(sandbox.file_verdict(&from, op, Some(state)));
+        if sandbox.permissions.holds_vital(&from) {
+            verdict = verdict.combine(sandbox.file_verdict(&from, FileOp::Delete, Some(state)));
+        }
     }
     let describe = format!("{name} {} -> {}", from.display(), to.display());
     match super::permit(sandbox, verdict, confirm, &describe, state) {

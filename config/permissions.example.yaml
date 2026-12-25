@@ -37,6 +37,9 @@ folders:
     read: allow
     write: allow
     delete: ask
+  # Settings, Permissions has buttons for your usual folders or the full computer.
+  # Below any wide rule, saved keys, password stores and browser profiles stay closed
+  # unless a rule here names that exact folder.
   # Examples - uncomment to give the agent access (use your own paths):
   # - path: ~/Desktop
   #   read: allow

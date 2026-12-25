@@ -302,3 +302,12 @@ a.primary-button { text-decoration: none; border-radius: 8px; }
 .captions { list-style: none; margin: 12px 0 0; padding: 0; max-height: 45vh; overflow-y: auto; }
 .captions li { padding: 5px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .captions .who { display: block; color: var(--muted); font-size: 12px; }
+.access-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.access-level { display: grid; align-content: start; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; text-align: left; }
+.access-level span { color: var(--muted); font-size: 12px; }
+.access-level:hover { background: var(--soft); }
+.access-level[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); }
+.access-card .actions { flex-wrap: wrap; }
+.access-card p { overflow-wrap: anywhere; }
+.msg.update { margin: 12px 0; padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0; background: var(--soft); }
+#work-pick { max-width: 230px; }

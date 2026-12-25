@@ -152,6 +152,8 @@ pub struct Sandbox {
     risky: Vec<(String, Regex)>,
 }
 
+const OUTSIDE: &str = "path is outside the allowed directories";
+
 fn canonicalize_flexible(path: &Path) -> Result<PathBuf> {
     let mut existing = path.to_path_buf();
     let mut tail = Vec::new();
@@ -206,6 +208,7 @@ impl Sandbox {
                 desktop: Level::Off,
                 auto_approve: false,
                 protected: Vec::new(),
+                private: crate::access::private_places(),
                 source: PathBuf::new(),
                 original: None,
                 digest: None,
@@ -297,8 +300,11 @@ impl Sandbox {
         if self.permissions.is_protected(&resolved) {
             bail!("that path holds Kuldur's own settings, code or logs; {SETTINGS_ERROR}");
         }
+        if self.permissions.is_private(&resolved) {
+            bail!("{}", crate::access::PRIVATE_ERROR);
+        }
         if !self.inside(&resolved) {
-            bail!("path is outside the allowed directories: {raw}");
+            bail!("{OUTSIDE}: {raw}. The user has been shown buttons to give you access. Say in one sentence what you need it for, then stop; do not put the files somewhere else instead.");
         }
         Ok(resolved)
     }
@@ -318,6 +324,19 @@ impl Sandbox {
         }
     }
 
+    /// For a path refused as outside every folder: the folder the owner could open.
+    pub fn folder_to_offer(&self, raw: &str) -> Option<PathBuf> {
+        let refused = self.resolve_path(raw).err()?.to_string();
+        if !refused.starts_with(OUTSIDE) {
+            return None;
+        }
+        let path = expand_home(raw.trim().trim_matches('"'));
+        let path = if path.is_absolute() { path } else { self.workspace.join(path) };
+        let folder = crate::access::folder_to_offer(&canonicalize_flexible(&path).ok()?)?;
+        let closed = self.permissions.is_protected(&folder) || self.permissions.is_private(&folder);
+        (!closed).then_some(folder)
+    }
+
     pub fn is_path_allowed(&self, path: &str) -> bool {
         self.resolve_path(path).is_ok()
     }
@@ -327,6 +346,9 @@ impl Sandbox {
             return Verdict::deny("path is not in any folder you gave the agent access to");
         };
         let level = folder.level(op);
+        if op == FileOp::Delete && self.permissions.holds_vital(path) {
+            return Verdict::deny("that folder holds the user's home folder, saved keys or Kuldur itself, so it is never moved or deleted as a whole");
+        }
         if level == Level::Off {
             return Verdict::deny(format!(
                 "{op} access is turned off for {}",
@@ -385,6 +407,9 @@ impl Sandbox {
             return Verdict::deny(format!(
                 "the command names Kuldur's own settings, code or logs; {SETTINGS_ERROR}"
             ));
+        }
+        if crate::access::names_private(command) {
+            return Verdict::deny(crate::access::PRIVATE_ERROR);
         }
         let delete = Regex::new(r"(?i)(^|[^\w./\\-])(?:rm|del|erase|rd|rmdir|ri|remove-item|unlink|shred|clear-content)($|[^\w.-])").unwrap();
         if delete.is_match(command) {
@@ -1099,6 +1124,28 @@ mod tests {
         // Neighbours of a protected folder are not protected themselves.
         let neighbour = format!("cat {}", root.join("database/x").display());
         assert_eq!(sb.check_command(&neighbour, None).action, Action::Confirm);
+    }
+
+    #[test]
+    fn full_access_reaches_files_but_not_keys_or_the_home_folder() {
+        let (_temp, mut sandbox) = sandbox();
+        let home = crate::access::home().unwrap();
+        sandbox.permissions.folders = crate::access::whole_computer()
+            .into_iter()
+            .map(crate::permissions::FolderRule::new)
+            .collect();
+        sandbox.permissions.auto_approve = true;
+        let text = |path: PathBuf| path.display().to_string();
+        let notes = sandbox.resolve_path(&text(home.join("kuldur-test-notes.txt"))).unwrap();
+        assert_eq!(sandbox.file_verdict(&notes, FileOp::Write, None).action, Action::Allow);
+        for closed in [".ssh/id_rsa", ".aws/credentials"] {
+            assert!(sandbox.resolve_path(&text(home.join(closed))).is_err(), "{closed}");
+        }
+        let key = format!("cat {}", text(home.join(".ssh").join("id_rsa")));
+        assert_eq!(sandbox.check_command(&key, None).action, Action::Deny);
+        for vital in [home.clone(), home.ancestors().last().unwrap().to_path_buf()] {
+            assert_eq!(sandbox.file_verdict(&vital, FileOp::Delete, None).action, Action::Deny);
+        }
     }
 
     #[test]

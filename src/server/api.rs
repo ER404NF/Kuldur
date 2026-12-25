@@ -52,6 +52,7 @@ pub async fn info(State(state): State<AppState>, headers: HeaderMap) -> ApiResul
             .display()
             .to_string(),
         "desktop": crate::desktop::AVAILABLE,
+        "usual_folders": crate::access::usual_folders(),
         "voice": Whisper::locate(&state.root).is_some(),
         "version": env!("CARGO_PKG_VERSION"),
     })))

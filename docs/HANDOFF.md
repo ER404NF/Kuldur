@@ -7,6 +7,8 @@ Current as of 2026-12-13. M1, M1.5, M2 and the M3 browser are committed
 
 - `src/config.rs`: YAML configuration plus environment overrides.
 - `src/permissions.rs`: folder/area permissions, audit log, turn state and tamper restore.
+- `src/access.rs`: one-click access levels (own folder, usual folders, full computer), the private places that stay closed, and which folder to offer when a path is refused.
+- `src/work.rs`: long jobs. Reads "keep working", "I'll check in an hour" and "updates every 30 minutes" from the message, keeps the time and keeps the computer awake. The loop in `agent.rs` ends such a job only on "Finished:" or "Stuck:", four replies in a row without a tool, a decline, Stop, or 12 hours.
 - `src/sandbox.rs`: path and command policy plus confirmation precedence.
 - `src/tools/`: files, search, terminal, background processes, project check, schemas, audited dispatcher, settings-tool refusal.
 - `src/browser.rs`: Chrome/Edge driven over DevTools: address policy, launch, permission gate. Below it: `tabs.rs` (tabs, pop-ups, frames, the check of every document address), `page.rs` (loading and reading), `act.rs` (click, type, choose, press, scroll), `search.rs` (engines, reading results side by side), `video.rs`.
@@ -119,7 +121,9 @@ The updater repository is embedded by CI from `github.repository`. A local build
 2. Never let the model modify settings, source, manifests, logs, data or Git hooks.
 3. Hard deny shell deletion and destructive disk commands.
 4. Apply decline block before auto-approve.
-5. Require a human after untrusted content even when auto-approve is enabled.
+5. Require a human after untrusted content even when auto-approve is enabled. During a
+   long job the owner may answer once for all further file writes of that job
+   (`trust_writes`); commands, deletions and the desktop still ask every time.
 6. Audit every attempted tool call without file contents, typed text or screen contents.
 7. Fail closed when no confirmation channel exists.
 8. Every document the browser loads (redirects, scripts, frames, new tabs) passes `check_url` before the request leaves (`tabs::check_document`).
@@ -132,7 +136,13 @@ The updater repository is embedded by CI from `github.repository`. A local build
     refuses are skipped or blacked out. Pictures are checked against
     `all_windows`, because blocked pop-ups may have no title.
 
-There is no git remote yet, so the only copy is on this laptop.
+12. Private places (`access::PRIVATE`) stay closed below any wider folder rule, and a folder
+    that holds the home folder, a private place or Kuldur is never deleted or moved.
+13. Only a long job outlives its page. Its open questions wait for the owner; silence is
+    never a yes. Every job has its own broker, so no approval carries over.
+
+The repository is public: https://github.com/ER404NF/Kuldur. A push to `main` with a new
+version in `Cargo.toml` publishes a release.
 
 ## Next
 

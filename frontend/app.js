@@ -188,7 +188,7 @@
   function addMessage(kind, text) {
     $("#welcome")?.remove();
     const node = el("div", `msg ${kind}`);
-    if (kind === "assistant") {
+    if (kind === "assistant" || kind === "update") {
       node.source = text;
       markdown(node, text);
     } else if (kind === "user") showUserText(node, text);
@@ -196,6 +196,20 @@
     home().append(node);
     if (home() === thread) scrollToEnd();
     return node;
+  }
+
+  // System notices, for the owner who is doing something else meanwhile.
+  function allowNotices() {
+    if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  }
+
+  function notice(title, body) {
+    if (document.hasFocus() || !("Notification" in window) || Notification.permission !== "granted") return;
+    const note = new Notification(title, { body: body.slice(0, 240), tag: "kuldur" });
+    note.addEventListener("click", () => {
+      window.focus();
+      note.close();
+    });
   }
 
   function toolLabel(name) {
@@ -241,6 +255,14 @@
     approve.addEventListener("click", () => answer(event.id, true));
     actions.append(decline, approve);
     card.append(actions);
+    if (event.for_job) {
+      const always = el("button", "ghost", "Allow file changes for this job");
+      always.type = "button";
+      always.title = "Kuldur has read web pages, which could try to mislead it. It may then write files in the folders you allowed without asking, until this job ends. Commands and deleting still ask.";
+      always.addEventListener("click", () => answer(event.id, true, true));
+      actions.insertBefore(always, approve);
+    }
+    notice("Kuldur needs your OK", event.action);
     state.approvals.set(event.id, card);
     home().append(card);
     if (home() !== thread) toast("Another chat is waiting for your approval. Open it to answer.");
@@ -248,11 +270,11 @@
     scrollToEnd();
   }
 
-  function answer(id, approved) {
+  function answer(id, approved, forJob = false) {
     const card = state.approvals.get(id);
     if (!card) return;
     state.approvals.delete(id);
-    send({ type: "confirm_response", id, approved });
+    send({ type: "confirm_response", id, approved, for_job: forJob });
     card.querySelector(".actions").replaceWith(el("p", "", approved ? "Allowed." : "Declined."));
     $("#run-label").textContent = "Working…";
   }
@@ -367,6 +389,8 @@
         $("#run-label").textContent = `${toolLabel(event.name)}…`;
         break;
       case "tool_result":
+        // The access card already says it.
+        if (event.text.includes("path is outside the allowed directories")) break;
         if (event.text.startsWith("ERROR")) addMessage("error", event.text);
         break;
       case "terminal_output":
@@ -391,6 +415,19 @@
       case "desktop":
         showDesktop(event);
         break;
+      case "update": {
+        state.assistant = null;
+        const text = `Update after ${event.minutes} min\n\n${event.text}`;
+        addMessage("update", text);
+        notice("Kuldur: update", event.text);
+        break;
+      }
+      case "job_running":
+        rejoin(event.chat_id);
+        break;
+      case "access_blocked":
+        showAccess(event);
+        break;
       case "confirm_request":
         showApproval(event);
         break;
@@ -405,13 +442,37 @@
         break;
       case "done":
         if (event.reason === "cancelled") addMessage("activity", "Interrupted");
-        else readAloud(state.assistant?.source);
+        else {
+          readAloud(state.assistant?.source);
+          notice("Kuldur is done", state.assistant?.source || "");
+        }
         setRunning(false);
         refreshLibrary();
         refreshUsage();
         break;
       default:
         break;
+    }
+  }
+
+  // A long job went on while this page was closed or disconnected.
+  async function rejoin(chatId) {
+    state.runChatId = chatId;
+    state.assistant = null;
+    setRunning(true);
+    $("#run-label").textContent = "Still working on your job…";
+    if (!chatId || (state.chatId && state.chatId !== chatId)) return;
+    try {
+      const chat = await api(`/api/chats/${chatId}`);
+      state.chatId = chatId;
+      const cards = [...state.approvals.values()];
+      thread.textContent = "";
+      chat.transcript.forEach((entry) => addMessage(entry.kind, entry.text));
+      cards.forEach((card) => thread.append(card));
+      renderLibrary();
+      scrollToEnd();
+    } catch (error) {
+      toast(error.message);
     }
   }
 
@@ -828,10 +889,12 @@
         text = `${words || `What is in ${items.map((item) => item.file.name).join(", ")}?`}${ATTACHED}\n${paths.map((path) => `- ${path}`).join("\n")}`;
       }
       state.assistant = null;
-      if (send({ type: "chat", text, role: "agent", chat_id: state.chatId, model: $("#model-pick").hidden ? undefined : $("#model-pick").value, live: watching.on && $("#watch-share").checked })) {
+      if (send({ type: "chat", text, role: "agent", chat_id: state.chatId, model: $("#model-pick").hidden ? undefined : $("#model-pick").value, live: watching.on && $("#watch-share").checked, keep_working: $("#work-pick").value !== "", update_minutes: Number($("#work-pick").value) || 0 })) {
         hush();
         state.runChatId = state.chatId;
         addMessage("user", text);
+        if ($("#work-pick").value !== "") allowNotices();
+        $("#work-pick").value = "";
         if (!spoken) {
           input.value = "";
           saveDraft();
@@ -953,7 +1016,78 @@
     $("#folder-permissions").append(node);
   }
 
+  const ACCESS = [
+    ["own", "Kuldur's folder", "Only its own workspace."],
+    ["usual", "My usual folders", "Desktop, Documents, Downloads, Pictures, Music and videos."],
+    ["full", "Full computer", "Every folder and drive, plus terminal, git, web and downloads. Risky commands still ask."],
+  ];
+
+  function accessLevel(document) {
+    const open = document.folders.filter((f) => f.write !== "off").map((f) => f.path);
+    if (open.some((path) => /^(\/|[a-z]:\\?)$/i.test(path))) return "full";
+    const usual = state.info?.usual_folders || [];
+    if (usual.length && usual.every((path) => open.includes(path))) return "usual";
+    return usual.some((path) => open.includes(path)) ? "" : "own";
+  }
+
+  async function giveAccess(request) {
+    if (request.level === "full" && !window.confirm("Give Kuldur full access? It can then read and change files anywhere on this computer and run ordinary commands without asking. Deleting and risky commands still ask, and saved passwords and keys stay closed.")) return false;
+    const saved = await api("/api/access", { method: "PUT", json: request });
+    renderPermissions(saved);
+    return true;
+  }
+
+  function renderAccess(document) {
+    const current = accessLevel(document);
+    $("#access-levels").replaceChildren(...ACCESS.map(([level, label, detail]) => {
+      const button = el("button", "access-level");
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(level === current));
+      button.append(el("strong", "", label), el("span", "", detail));
+      button.addEventListener("click", async () => {
+        try {
+          if (await giveAccess({ level })) permissionsStatus("Saved.");
+        } catch (error) {
+          permissionsStatus(error.message, true);
+        }
+      });
+      return button;
+    }));
+  }
+
+  // Shown in the chat when a file was refused. Works once the job has ended,
+  // because permissions never change in the middle of one.
+  function showAccess(event) {
+    if ($(".access-card:not(.answered)")) return;
+    const card = el("article", "approval access-card");
+    card.append(el("strong", "", "Kuldur can't open this place"), el("p", "", event.path));
+    const row = el("div", "actions");
+    const choices = [["full", "Full computer"], ["usual", "My usual folders"]];
+    if (event.folder) choices.unshift(["folder", `Allow ${event.folder.split(/[\\/]/).filter(Boolean).pop()}`]);
+    choices.forEach(([level, label], index) => {
+      const button = el("button", index ? "ghost" : "primary-button", label);
+      button.type = "button";
+      if (level === "folder") button.title = event.folder;
+      button.addEventListener("click", async () => {
+        if (busy()) return;
+        try {
+          if (!(await giveAccess(level === "folder" ? { level, path: event.folder } : { level }))) return;
+          card.classList.add("answered");
+          row.replaceChildren(el("span", "", `Allowed: ${label.replace(/^Allow /, "")}`));
+          submit("You now have access to that place. Please continue with what I asked.");
+        } catch (error) {
+          toast(error.message);
+        }
+      });
+      row.append(button);
+    });
+    card.append(row);
+    home().append(card);
+    scrollToEnd();
+  }
+
   function renderPermissions(document) {
+    renderAccess(document);
     state.permissions = document;
     $("#auto-approve").checked = document.auto_approve;
     showMode(document.auto_approve);

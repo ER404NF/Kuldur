@@ -31,6 +31,8 @@ pub struct Config {
     pub api_key: Option<String>,
     /// Set per turn from the chat's project.
     pub project_instructions: String,
+    /// Set for a job that goes on while the owner is away.
+    pub work: Option<crate::work::Work>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -148,6 +150,7 @@ impl Config {
             backend,
             api_key: env::var("KULDUR_MODEL_API_KEY").ok(),
             project_instructions: String::new(),
+            work: None,
             agent_model: env_or("AGENT_MODEL", raw.models.agent.unwrap_or_default()),
             coder_model: env_or("CODER_MODEL", raw.models.coder.unwrap_or_default()),
             embed_model: env_or(

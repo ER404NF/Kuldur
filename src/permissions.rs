@@ -110,6 +110,8 @@ pub struct Permissions {
     pub desktop: Level,
     pub auto_approve: bool,
     pub protected: Vec<PathBuf>,
+    /// Keys, password stores and browser profiles; closed below any wider rule.
+    pub private: Vec<PathBuf>,
     pub source: PathBuf,
     pub(crate) original: Option<Vec<u8>>,
     pub(crate) digest: Option<String>,
@@ -207,7 +209,7 @@ impl Permissions {
                 }
             }
         }
-        let protected = [
+        let mut protected: Vec<PathBuf> = [
             "config",
             "backend",
             "data",
@@ -223,6 +225,13 @@ impl Permissions {
         .iter()
         .map(|p| stable_path(&root.join(p)))
         .collect();
+        // With wide access the program itself must stay out of reach as well.
+        if let Ok(program) = std::env::current_exe() {
+            let program = stable_path(&program);
+            // Inside a macOS app the launcher script sits beside it.
+            let bundle = program.parent().filter(|dir| dir.ends_with("Contents/MacOS"));
+            protected.push(bundle.map(Path::to_path_buf).unwrap_or(program));
+        }
         let digest = original.as_ref().map(sha256_hex);
         Ok(Self {
             folders,
@@ -235,6 +244,7 @@ impl Permissions {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             protected,
+            private: crate::access::private_places(),
             source: path.to_path_buf(),
             original,
             digest,
@@ -264,6 +274,20 @@ impl Permissions {
 
     pub fn is_protected(&self, path: &Path) -> bool {
         self.protected.iter().any(|base| contains_path(base, path))
+    }
+
+    /// Whether deleting or moving `path` would take the home folder, Kuldur
+    /// itself or a private place with it.
+    pub fn holds_vital(&self, path: &Path) -> bool {
+        crate::access::home()
+            .iter()
+            .chain(&self.protected)
+            .chain(self.private.iter().filter(|place| place.exists()))
+            .any(|vital| contains_path(path, vital))
+    }
+
+    pub fn is_private(&self, path: &Path) -> bool {
+        crate::access::is_private(&self.private, self.folders.iter().map(|f| f.path.as_path()), path)
     }
 
     pub fn folder_for(&self, path: &Path) -> Option<&FolderRule> {

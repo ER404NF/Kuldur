@@ -142,9 +142,14 @@ pub struct AppState {
     setup_jobs: Arc<crate::setup::Jobs>,
     /// Live seeing and listening; off until the owner starts it.
     watch: Arc<crate::watch::Hub>,
+    long_job: Arc<Mutex<Option<LongJob>>>,
 }
 
 impl AppState {
+    fn long_job(&self) -> Option<LongJob> {
+        self.long_job.lock().ok()?.clone()
+    }
+
     fn new(config: Config, address: SocketAddr, root: PathBuf, auth: AuthState) -> Result<Self> {
         let sandbox = build_sandbox_at(&config, &root)?;
         let client = client_for(&config)?;
@@ -165,6 +170,7 @@ impl AppState {
             busy: Arc::new(tokio::sync::Semaphore::new(1)),
             setup_jobs: Arc::default(),
             watch: Arc::default(),
+            long_job: Arc::default(),
             allowed_origins: Arc::new(origins),
             root: Arc::new(root),
             auth,
@@ -296,6 +302,12 @@ enum ClientMessage {
         /// Send along what Live has seen and heard.
         #[serde(default)]
         live: bool,
+        /// Go on until it is done, also without the page.
+        #[serde(default)]
+        keep_working: bool,
+        /// Minutes between updates; 0 for none.
+        #[serde(default)]
+        update_minutes: u32,
     },
     Cancel,
     /// Owner takes over (true) or returns (false) control of Kuldur's browser window.
@@ -305,6 +317,9 @@ enum ClientMessage {
     ConfirmResponse {
         id: String,
         approved: bool,
+        /// Also allow the same kind of file change for the rest of a long job.
+        #[serde(default)]
+        for_job: bool,
     },
 }
 
@@ -314,13 +329,69 @@ fn default_role() -> String {
 
 struct ConfirmationBroker {
     pending: Mutex<HashMap<String, std::sync::mpsc::SyncSender<bool>>>,
-    events: mpsc::UnboundedSender<Event>,
+    /// Wait for the owner however long it takes, for a long job.
+    patient: AtomicBool,
+    trust_writes: AtomicBool,
+    asked: Mutex<Vec<(String, Event)>>,
+    events: Outlet,
     disconnected: AtomicBool,
 }
 
+/// Writing or creating files after reading web pages, in folders where writing
+/// is allowed. Never commands, deletions or anything else that asks.
+fn is_tainted_write(reason: &str) -> bool {
+    reason == "write after reading untrusted content"
+}
+
+/// Where a job's events go: to the page that is connected now, if any. A long
+/// job outlives its page, and the next one takes over.
+#[derive(Clone)]
+struct Outlet(Arc<Mutex<mpsc::UnboundedSender<Event>>>);
+
+impl Outlet {
+    fn new(sender: mpsc::UnboundedSender<Event>) -> Self {
+        Self(Arc::new(Mutex::new(sender)))
+    }
+    fn send(&self, event: Event) -> std::result::Result<(), ()> {
+        let sender = self.0.lock().map_err(|_| ())?;
+        sender.send(event).map_err(|_| ())
+    }
+    fn point_to(&self, sender: mpsc::UnboundedSender<Event>) {
+        if let Ok(mut current) = self.0.lock() {
+            *current = sender;
+        }
+    }
+}
+
+/// The long job that is running, so that any page can follow or stop it.
+#[derive(Clone)]
+struct LongJob {
+    chat_id: Option<String>,
+    cancel: Arc<AtomicBool>,
+    broker: Arc<ConfirmationBroker>,
+    outlet: Outlet,
+}
+
+impl LongJob {
+    fn attach(&self, page: &mpsc::UnboundedSender<Event>) {
+        self.outlet.point_to(page.clone());
+        let _ = page.send(Event::JobRunning { chat_id: self.chat_id.clone() });
+        for question in self.broker.open_questions() {
+            let _ = page.send(question);
+        }
+    }
+    fn stop(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.broker.reject_pending();
+    }
+}
+
 impl ConfirmationBroker {
-    fn new(events: mpsc::UnboundedSender<Event>) -> Self {
+    fn new(events: Outlet) -> Self {
         Self {
+            patient: AtomicBool::new(false),
+            trust_writes: AtomicBool::new(false),
+            asked: Mutex::new(Vec::new()),
             pending: Mutex::new(HashMap::new()),
             events,
             disconnected: AtomicBool::new(false),
@@ -331,6 +402,10 @@ impl ConfirmationBroker {
         if self.disconnected.load(Ordering::Relaxed) {
             return false;
         }
+        // The owner allowed ordinary file changes for the rest of this long job.
+        if self.trust_writes.load(Ordering::Relaxed) && is_tainted_write(reason) {
+            return true;
+        }
         let id = Uuid::new_v4().to_string();
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         if let Ok(mut pending) = self.pending.lock() {
@@ -338,25 +413,48 @@ impl ConfirmationBroker {
         } else {
             return false;
         }
-        if self
-            .events
-            .send(Event::ConfirmRequest {
-                id: id.clone(),
-                action: action.into(),
-                reason: reason.into(),
-                human_required,
-            })
-            .is_err()
-        {
+        let patient = self.patient.load(Ordering::Relaxed);
+        let request = Event::ConfirmRequest {
+            id: id.clone(),
+            action: action.into(),
+            reason: reason.into(),
+            human_required,
+            for_job: patient && is_tainted_write(reason),
+        };
+        if patient && let Ok(mut asked) = self.asked.lock() {
+            asked.push((id.clone(), request.clone()));
+        }
+        if self.events.send(request).is_err() && !patient {
             self.remove(&id);
             return false;
         }
-        let answer = rx.recv_timeout(Duration::from_secs(300)).unwrap_or(false);
+        // During a long job the owner may be away, and no answer is not a no.
+        let answer = if patient {
+            rx.recv().unwrap_or(false)
+        } else {
+            rx.recv_timeout(Duration::from_secs(300)).unwrap_or(false)
+        };
         self.remove(&id);
         answer
     }
 
-    fn respond(&self, id: &str, approved: bool) {
+    /// Questions still open, for a page that connects during the job.
+    fn open_questions(&self) -> Vec<Event> {
+        self.asked
+            .lock()
+            .map(|asked| asked.iter().map(|(_, event)| event.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    fn respond(&self, id: &str, approved: bool, for_job: bool) {
+        if approved && for_job {
+            let offered = self.open_questions().iter().any(|event| {
+                matches!(event, Event::ConfirmRequest { id: asked, for_job: true, .. } if asked == id)
+            });
+            if offered {
+                self.trust_writes.store(true, Ordering::Relaxed);
+            }
+        }
         let sender = self
             .pending
             .lock()
@@ -370,6 +468,9 @@ impl ConfirmationBroker {
     fn remove(&self, id: &str) {
         if let Ok(mut pending) = self.pending.lock() {
             pending.remove(id);
+        }
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.retain(|(open, _)| open != id);
         }
     }
 
@@ -393,6 +494,7 @@ pub fn router(state: AppState, frontend: impl AsRef<Path>) -> Router {
         .route("/api/health", get(health))
         .route("/api/auth", get(auth_status))
         .route("/api/login", post(login))
+        .route("/api/access", put(put_access))
         .route(
             "/api/permissions",
             get(get_permissions).put(put_permissions),
@@ -497,6 +599,79 @@ async fn put_permissions(
     if !origin_allowed(&headers, &state.allowed_origins) {
         return Err((StatusCode::FORBIDDEN, "origin is not allowed".into()));
     }
+    save_permissions(&state, document).await
+}
+
+/// One click instead of a list of rules. Existing choices about asking stay.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "level", rename_all = "snake_case")]
+enum AccessRequest {
+    /// Only Kuldur's own folders.
+    Own,
+    /// Desktop, Documents, Downloads and the like.
+    Usual,
+    /// Every drive. Deleting still asks; private places stay closed.
+    Full,
+    /// One more folder.
+    Folder { path: String },
+}
+
+async fn put_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<AccessRequest>,
+) -> Result<Json<PermissionsDocument>, (StatusCode, String)> {
+    authorize(&state, &headers)?;
+    if !origin_allowed(&headers, &state.allowed_origins) {
+        return Err((StatusCode::FORBIDDEN, "origin is not allowed".into()));
+    }
+    let bad = |text: &str| (StatusCode::BAD_REQUEST, text.to_string());
+    let mut document = PermissionsDocument::from_sandbox(&*state.sandbox.read().await);
+    let rule = |path: &Path| FolderPermissions {
+        path: path.display().to_string(),
+        read: PermissionLevel::Allow,
+        write: PermissionLevel::Allow,
+        delete: PermissionLevel::Ask,
+    };
+    let mut own = Vec::<FolderPermissions>::new();
+    for path in std::iter::once(&state.config.workspace_dir).chain(&state.config.allowed_dirs) {
+        let found = rule(&dunce::canonicalize(path).unwrap_or_else(|_| path.clone()));
+        if !own.iter().any(|known| known.path == found.path) {
+            own.push(found);
+        }
+    }
+    match request {
+        AccessRequest::Own => document.folders = own,
+        AccessRequest::Usual => {
+            document.folders = own;
+            document.folders.extend(crate::access::usual_folders().iter().map(|path| rule(path)));
+        }
+        AccessRequest::Full => {
+            document.folders = own;
+            document.folders.extend(crate::access::whole_computer().iter().map(|path| rule(path)));
+            document.areas.terminal = PermissionLevel::Allow;
+            document.areas.git = PermissionLevel::Allow;
+            document.areas.web = PermissionLevel::Allow;
+            document.areas.downloads = PermissionLevel::Allow;
+        }
+        AccessRequest::Folder { path } => {
+            let path = PathBuf::from(path.trim());
+            if !path.is_absolute() || !path.is_dir() {
+                return Err(bad("that folder does not exist on this computer"));
+            }
+            let path = dunce::canonicalize(&path).map_err(|error| bad(&error.to_string()))?;
+            let shown = path.display().to_string();
+            document.folders.retain(|folder| folder.path != shown);
+            document.folders.push(rule(&path));
+        }
+    }
+    save_permissions(&state, document).await
+}
+
+async fn save_permissions(
+    state: &AppState,
+    document: PermissionsDocument,
+) -> Result<Json<PermissionsDocument>, (StatusCode, String)> {
     document
         .validate()
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
@@ -693,7 +868,10 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
     let _counted = ConnectionCount::new();
     let (mut socket_tx, mut socket_rx) = socket.split();
     let (event_tx, mut event_rx) = mpsc::unbounded_channel::<Event>();
-    let broker = Arc::new(ConfirmationBroker::new(event_tx.clone()));
+    let mut broker = Arc::new(ConfirmationBroker::new(Outlet::new(event_tx.clone())));
+    if let Some(job) = state.long_job() {
+        job.attach(&event_tx);
+    }
     let writer = tokio::spawn(async move {
         while let Some(event) = event_rx.recv().await {
             let Ok(payload) = serde_json::to_string(&event) else {
@@ -736,6 +914,8 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                 chat_id,
                 model,
                 live,
+                keep_working,
+                update_minutes,
             } => {
                 if active.is_some() {
                     let _ = event_tx.send(Event::Error {
@@ -809,17 +989,41 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                 cancellation = Some(cancel.clone());
                 let mut config = (*state.config).clone();
                 config.project_instructions = instructions;
+                let words = crate::work::Work::from_text(&text);
+                config.work = (keep_working || words.is_some()).then(|| {
+                    let words = words.unwrap_or_default();
+                    let picked = (update_minutes > 0)
+                        .then(|| Duration::from_secs(u64::from(update_minutes.min(1_440)) * 60));
+                    // What the owner wrote in this message counts before the menu.
+                    crate::work::Work { every: words.every.or(picked), ..words }.sane()
+                });
+                let long = config.work.is_some();
+                let outlet = Outlet::new(event_tx.clone());
+                // Every job has its own broker, so approvals never carry over.
+                broker = Arc::new(ConfirmationBroker::new(outlet.clone()));
+                broker.patient.store(long, Ordering::Relaxed);
+                if long && let Ok(mut slot) = state.long_job.lock() {
+                    *slot = Some(LongJob {
+                        chat_id: chat.as_ref().map(|chat| chat.id.clone()),
+                        cancel: cancel.clone(),
+                        broker: broker.clone(),
+                        outlet: outlet.clone(),
+                    });
+                }
+                let slot = JobSlot(long.then(|| state.long_job.clone()));
                 let permissions_guard = state.permissions_gate.clone().read_owned().await;
                 let sandbox = state.sandbox.read().await.clone();
                 let client = state.client.clone();
                 let history = history.clone();
-                let events = event_tx.clone();
+                let events = outlet;
                 let confirmations = broker.clone();
                 active = Some(tokio::task::spawn_blocking(move || {
                     let _permissions_guard = permissions_guard;
-                    let _permit = permit;
+                    let permit = permit;
+                    let slot = slot;
                     tokio::runtime::Handle::current().block_on(async move {
                         let mut connection_history = history.lock().await;
+                        let mut before = Vec::new();
                         let mut chat_history = match &mut chat {
                             Some(chat) => {
                                 chat.transcript.push(Entry {
@@ -827,13 +1031,26 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                                     text: text.clone(),
                                 });
                                 let _ = store.save_turn(chat);
+                                if long {
+                                    before.clone_from(&chat.history);
+                                }
                                 Some(std::mem::take(&mut chat.history))
                             }
                             None => None,
                         };
                         let mut entries = Vec::<Entry>::new();
+                        let draft = chat.clone().filter(|_| long);
                         let mut emit = |event: Event| {
                             record(&mut entries, &event);
+                            // A page opened during a long job reads the saved chat.
+                            if let Some(draft) = &draft
+                                && matches!(event, Event::ToolResult { .. } | Event::Update { .. })
+                            {
+                                let mut draft = draft.clone();
+                                draft.history = before.clone();
+                                draft.transcript.extend(entries.iter().cloned());
+                                let _ = store.save_turn(&draft);
+                            }
                             let done = matches!(event, Event::Done { .. });
                             if !done {
                                 let _ = events.send(event);
@@ -864,6 +1081,9 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                                 });
                             }
                         }
+                        // Free before the page hears of it, so it can go on at once.
+                        drop(slot);
+                        drop(permit);
                         // Sent after saving so the page can refresh the chat list.
                         let _ = events.send(Event::Done {
                             reason: if cancel.load(Ordering::Relaxed) {
@@ -878,12 +1098,29 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
             ClientMessage::Cancel => {
                 if let Some(cancel) = &cancellation {
                     cancel.store(true, Ordering::Relaxed);
+                } else if let Some(job) = state.long_job() {
+                    // Started from a page that is gone.
+                    job.stop();
                 }
                 broker.reject_pending();
             }
             ClientMessage::Takeover { on } => crate::browser::set_takeover(on),
-            ClientMessage::ConfirmResponse { id, approved } => broker.respond(&id, approved),
+            ClientMessage::ConfirmResponse { id, approved, for_job } => {
+                broker.respond(&id, approved, for_job);
+                if let Some(job) = state.long_job() {
+                    job.broker.respond(&id, approved, for_job);
+                }
+            }
         }
+    }
+    // A long job goes on without its page; the next page picks it up.
+    if let (Some(job), Some(own)) = (state.long_job(), &cancellation)
+        && Arc::ptr_eq(&job.cancel, own)
+    {
+        drop(broker);
+        drop(event_tx);
+        writer.abort();
+        return;
     }
     if let Some(cancel) = cancellation {
         cancel.store(true, Ordering::Relaxed);
@@ -903,6 +1140,19 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
 }
 
 /// Keep the readable parts of a turn for the saved transcript.
+/// Clears the long job when it ends, also after a panic.
+struct JobSlot(Option<Arc<Mutex<Option<LongJob>>>>);
+
+impl Drop for JobSlot {
+    fn drop(&mut self) {
+        if let Some(slot) = &self.0
+            && let Ok(mut slot) = slot.lock()
+        {
+            *slot = None;
+        }
+    }
+}
+
 fn record(entries: &mut Vec<Entry>, event: &Event) {
     let (kind, text) = match event {
         Event::ChatToken { text } => {
@@ -915,7 +1165,11 @@ fn record(entries: &mut Vec<Entry>, event: &Event) {
             ("assistant", text.clone())
         }
         Event::ToolCall { name, .. } => ("activity", name.clone()),
+        // Shown as a card with buttons; the full text is meant for the model.
+        Event::ToolResult { text, .. } if text.contains("path is outside the allowed directories") => return,
+        Event::AccessBlocked { path, .. } => ("error", format!("No access to {path}")),
         Event::ToolResult { text, .. } if text.starts_with("ERROR") => ("error", text.clone()),
+        Event::Update { minutes, text, .. } => ("update", format!("Update after {minutes} min\n\n{text}")),
         Event::Error { message } => ("error", message.clone()),
         Event::StepLimit { steps } => (
             "error",
@@ -1013,6 +1267,7 @@ mod tests {
             backend: "ollama".into(),
             api_key: None,
             project_instructions: String::new(),
+            work: None,
         }
     }
 
@@ -1040,6 +1295,7 @@ mod tests {
             busy: Arc::new(tokio::sync::Semaphore::new(1)),
             setup_jobs: Arc::default(),
             watch: Arc::default(),
+            long_job: Arc::default(),
             config: Arc::new(config),
             sandbox: Arc::new(tokio::sync::RwLock::new(Arc::new(sandbox))),
             permissions_gate: Arc::new(tokio::sync::RwLock::new(())),
@@ -1081,7 +1337,7 @@ mod tests {
             serde_json::from_str(r#"{"type":"confirm_response","id":"1","approved":true}"#)
                 .unwrap();
         assert!(
-            matches!(message, ClientMessage::ConfirmResponse { id, approved } if id == "1" && approved)
+            matches!(message, ClientMessage::ConfirmResponse { id, approved, for_job: false } if id == "1" && approved)
         );
     }
 
@@ -1135,7 +1391,7 @@ mod tests {
     #[test]
     fn confirmation_disconnect_fails_closed() {
         let (events, _receiver) = mpsc::unbounded_channel();
-        let broker = ConfirmationBroker::new(events);
+        let broker = ConfirmationBroker::new(Outlet::new(events));
         broker.disconnect();
         assert!(!broker.request("delete x", "delete is ask", true));
     }
@@ -1205,6 +1461,63 @@ mod tests {
         let body = response.text().await.unwrap();
         assert!(body.contains("<title>Kuldur</title>"));
         assert!(body.contains("data-page=\"updates\""));
+        server.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn a_long_job_waits_for_its_owner_after_the_page_closed() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        fs::write(workspace.join("keep.txt"), "keep").unwrap();
+        let (address, server) = start_test_server(
+            workspace.clone(),
+            vec![
+                Ok(ChatResponse {
+                    calls: vec![ToolCall { name: "delete_file".into(), arguments: json!({"path":"keep.txt"}) }],
+                    ..Default::default()
+                }),
+                Ok(ChatResponse { text: "Stuck: you said no.".into(), ..Default::default() }),
+            ],
+        )
+        .await;
+        async fn next(
+            socket: &mut (impl futures_util::Stream<Item = Result<ClientWsMessage, tokio_tungstenite::tungstenite::Error>> + Unpin),
+            wanted: fn(&Event) -> bool,
+        ) -> Event {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    if let ClientWsMessage::Text(text) = socket.next().await.unwrap().unwrap() {
+                        let event: Event = serde_json::from_str(&text).unwrap();
+                        if wanted(&event) {
+                            return event;
+                        }
+                    }
+                }
+            })
+            .await
+            .unwrap()
+        }
+        let asks = |event: &Event| matches!(event, Event::ConfirmRequest { .. });
+        let (mut first, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        let start = json!({"type":"chat", "text":"Delete keep.txt", "keep_working":true}).to_string();
+        first.send(ClientWsMessage::Text(start.into())).await.unwrap();
+        next(&mut first, asks).await;
+        first.close(None).await.unwrap();
+        drop(first);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        let (mut second, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        next(&mut second, |event| matches!(event, Event::JobRunning { .. })).await;
+        let Event::ConfirmRequest { id, .. } = next(&mut second, asks).await else { unreachable!() };
+        let no = json!({"type":"confirm_response", "id":id, "approved":false}).to_string();
+        second.send(ClientWsMessage::Text(no.into())).await.unwrap();
+        next(&mut second, |event| matches!(event, Event::Done { .. })).await;
+        assert!(workspace.join("keep.txt").exists());
+
+        // The next page finds nothing running.
+        let (mut third, _) = connect_async(format!("ws://{address}/ws")).await.unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(300), third.next()).await.is_err());
         server.abort();
     }
 

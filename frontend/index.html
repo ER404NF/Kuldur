@@ -76,6 +76,12 @@
             </button>
             <input id="attach-input" type="file" multiple hidden />
             <button id="mode" class="chip-button" type="button" title="What happens when an action needs approval">Ask first</button>
+            <select id="work-pick" class="model-pick" title="Keep working: Kuldur goes on until the job is done, also when this page is closed">
+              <option value="">One answer</option>
+              <option value="0">Keep working</option>
+              <option value="30">Keep working, update every 30 min</option>
+              <option value="60">Keep working, update every hour</option>
+            </select>
             <span class="grow"></span>
             <span id="model-name" class="model-name"></span>
             <select id="model-pick" class="model-pick" title="Which model answers: Auto picks one per message" hidden>
@@ -224,6 +230,9 @@
               <input id="auto-approve" type="checkbox" />
             </label>
             <p class="note">Turns that read web pages, and hard denials, still need you.</p>
+            <h4>File access</h4>
+            <div id="access-levels" class="access-levels" role="group" aria-label="File access"></div>
+            <p class="note">Whatever you pick, saved passwords, keys, browser profiles and Kuldur's own settings stay closed, and deleting still asks.</p>
             <h4>Capabilities</h4>
             <div id="area-permissions" class="area-grid"></div>
             <p id="desktop-note" class="note">Desktop lets Kuldur read your open programs and use your mouse and keyboard in them. With Ask you approve each program once per job, and auto-approve never answers for you. It pauses when you touch the mouse or keyboard.</p>

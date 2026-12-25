@@ -47,7 +47,7 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 tempfile = "3.27.0"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Power"] }
 # UI Automation (src/desktop/windows.rs) and sound recording (src/watch/sound.rs) need COM.
 # Its `implement` macro names this crate.
 windows-core = "0.62.2"

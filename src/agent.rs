@@ -29,6 +29,11 @@ const SAME_RESULT_WARNING: usize = 3;
 /// Empty, cut-off or unreadable replies in a row before giving up.
 const MAX_BAD_REPLIES: usize = 3;
 /// Marks messages Kuldur itself adds to the history to steer the model.
+/// How often a reply without a tool is sent back before it is taken as the end.
+const MAX_IDLE: usize = 4;
+/// Waits for the model server during a long job before giving up.
+const MAX_OUTAGES: usize = 10;
+
 const NUDGE: &str = "[Kuldur] ";
 const DIGEST: &str = "[Notes on earlier work, condensed]";
 const DIGEST_PLAN: &str = "\nPlan:\n";
@@ -418,11 +423,14 @@ struct Progress {
     plan: Vec<plan::Step>,
     verify_asked: bool,
     plan_asked: bool,
+    /// Replies in a row that ended without using a tool.
+    idle: usize,
 }
 
 impl Progress {
     fn note(&mut self, call: &ToolCall, result: &str) {
         self.used_tools = true;
+        self.idle = 0;
         let ok = !failed(result);
         if call.name == plan::NAME {
             if ok {
@@ -472,6 +480,11 @@ impl Progress {
                 return Some(("unverified", reason.into()));
             }
         }
+        // "Okay, let me continue with the tests." and then nothing.
+        if action && self.idle < MAX_IDLE && announces_more(answer) {
+            self.idle += 1;
+            return Some(("announced", "You said what you will do next but did not do it. Do it now with a tool call. If everything is already finished, give the final summary instead.".into()));
+        }
         let open: Vec<&str> = self
             .plan
             .iter()
@@ -491,6 +504,42 @@ impl Progress {
         }
         None
     }
+
+    /// During a long job a reply without a tool ends the work only when it says
+    /// so in the agreed words, because nobody is there to say "go on".
+    fn keep_working(&mut self, answer: &str) -> Option<(&'static str, String)> {
+        let start = answer.trim_start_matches(|c: char| !c.is_alphanumeric()).to_ascii_lowercase();
+        if start.starts_with("finished") || start.starts_with("stuck") || self.idle >= MAX_IDLE {
+            return None;
+        }
+        self.idle += 1;
+        let open: Vec<&str> = self.plan.iter().filter(|s| s.status != plan::Status::Done).map(|s| s.step.as_str()).collect();
+        let open = if open.is_empty() { String::new() } else { format!(" Open steps: {}.", open.join("; ")) };
+        Some(("keep_working", format!(
+            "The user is away and nobody will answer.{open} Compare your work with everything the user asked for. If something is missing, untested or could still fail, do it now with a tool. Decide open questions yourself and note what you chose. Only when all of it is done and checked, reply with \"Finished:\" and a short summary. If nothing more is possible without the user, reply with \"Stuck:\" and what you need."
+        )))
+    }
+}
+
+/// Whether a reply ends by announcing work instead of reporting it.
+fn announces_more(answer: &str) -> bool {
+    static NEXT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:let me|let(?:'|’)s|i(?:'|’)ll|i will|i(?:'|’)m going to|i am going to|i(?:'|’)m now|now i|next,? i|continuing (?:with|to)|moving on to|proceeding (?:with|to))\b").unwrap()
+    });
+    static OFFER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\blet me know\b|\bif you\b|\bonce you\b|\bwhen you\b|\bafter you\b|\bwould you\b").unwrap()
+    });
+    let answer = answer.trim_end();
+    if answer.ends_with('?') {
+        return false;
+    }
+    // Only the last sentence or two say how the reply ends.
+    let tail: String = {
+        let count = answer.chars().count();
+        answer.chars().skip(count.saturating_sub(220)).collect()
+    };
+    let last = tail.rsplit(['\n']).find(|line| !line.trim().is_empty()).unwrap_or(&tail);
+    NEXT.is_match(last) && !OFFER.is_match(last)
 }
 
 /// Errors caused by the model writing a tool call the server could not read.
@@ -576,7 +625,7 @@ pub async fn run_agent_with(
     if let Some(audit) = &sandbox.audit {
         audit.record(json!({"event":"turn_start", "message":user_message.chars().take(200).collect::<String>()}));
     }
-    let action = may_change_files(user_message);
+    let action = config.work.is_some() || may_change_files(user_message);
     let (system, tools) = prompt_prefix(config, sandbox.permissions.desktop != Level::Off);
     let fixed_tokens = message_tokens(&system) + schema_tokens(&tools);
     let room = config
@@ -604,8 +653,34 @@ pub async fn run_agent_with(
     let mut repeats = 0;
     let mut seen_results = HashMap::<(String, String), usize>::new();
     let mut steps = 0;
-    while steps < config.max_steps && repeats < HOPELESS_REPEATS {
+    let mut clock = config.work.map(crate::work::Clock::start);
+    let _awake = clock.as_ref().map(|_| crate::work::Awake::start());
+    let max_steps = if clock.is_some() { usize::MAX } else { config.max_steps };
+    let mut outages = 0;
+    let mut dead_ends = 0;
+    loop {
+        if repeats >= HOPELESS_REPEATS {
+            if clock.is_none() || dead_ends >= 3 {
+                break;
+            }
+            // Nobody is there to help, so it gets another chance another way.
+            dead_ends += 1;
+            repeats = 0;
+            last_call.clear();
+            history.push(json!({"role":"user", "content":format!("{NUDGE}That approach is a dead end. Leave it, look at what you have, and take a different way or go on with another part of the job.")}));
+        }
+        if steps >= max_steps || clock.as_ref().is_some_and(crate::work::Clock::over) {
+            break;
+        }
         steps += 1;
+        if let Some(clock) = &mut clock
+            && !cancelled(cancel)
+            && clock.due()
+        {
+            let room = (room as f64 / undercount) as usize;
+            let text = report(client, history, notes, &system, &tools, room, cancel, role_name, &progress).await;
+            emit(Event::Update { minutes: clock.minutes(), steps: steps - 1, text });
+        }
         if cancelled(cancel) {
             done(emit, "cancelled");
             return "[cancelled]".into();
@@ -640,6 +715,19 @@ pub async fn run_agent_with(
                 nudge("malformed", REWRITE, history, emit);
                 continue;
             }
+            Err(error) if clock.is_some() && outages < MAX_OUTAGES => {
+                outages += 1;
+                emit(Event::Error {
+                    message: format!("{error} Trying again in 30 seconds."),
+                });
+                for _ in 0..60 {
+                    if cancelled(cancel) {
+                        break;
+                    }
+                    tokio::time::sleep(OUTAGE_PAUSE).await;
+                }
+                continue;
+            }
             Err(error) => {
                 emit(Event::Error {
                     message: error.to_string(),
@@ -648,6 +736,7 @@ pub async fn run_agent_with(
                 return format!("[model error: {error}]");
             }
         };
+        outages = 0;
         let mut cut_off = false;
         if let Some(stats) = &response.stats {
             let estimate = fixed_tokens + estimated_tokens(&messages[1..]);
@@ -682,9 +771,11 @@ pub async fn run_agent_with(
                     done(emit, "error");
                     return "[the model sent no answer]".into();
                 }
-            } else if steps < config.max_steps
+            } else if steps < max_steps
                 && !state.declined
-                && let Some((reason, text)) = progress.objection(&response.text, action)
+                && let Some((reason, text)) = progress.objection(&response.text, action).or_else(|| {
+                    clock.as_ref().and_then(|_| progress.keep_working(&response.text))
+                })
             {
                 emit(Event::ChatToken { text: "\n\n".into() });
                 nudge(reason, &text, history, emit);
@@ -750,6 +841,15 @@ pub async fn run_agent_with(
                 state.tainted = true;
                 state.desktop.outside |= !desktop::TOOLS.contains(&call.name.as_str());
             }
+            if failed(&result)
+                && let Some(path) = call.arguments.get("path").and_then(Value::as_str)
+                && result.contains("path is outside the allowed directories")
+            {
+                emit(Event::AccessBlocked {
+                    path: path.into(),
+                    folder: sandbox.folder_to_offer(path).map(|f| f.display().to_string()),
+                });
+            }
             progress.note(&call, &result);
             let mut result = truncate(&result, TOOL_RESULT_LIMIT);
             // Catches loops that alternate between a few calls.
@@ -780,6 +880,47 @@ pub async fn run_agent_with(
 /// Out of steps: ask for an honest account of what is done and what is left, so
 /// the user can say "continue". The tools stay in the request (removing them
 /// would invalidate the prefix cache) but calls in this reply are ignored.
+#[allow(clippy::too_many_arguments)]
+#[cfg(not(test))]
+const OUTAGE_PAUSE: std::time::Duration = std::time::Duration::from_millis(500);
+#[cfg(test)]
+const OUTAGE_PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
+
+/// A progress report for the owner. It is not kept in the model's history, so
+/// it cannot distract from the work.
+#[allow(clippy::too_many_arguments)]
+async fn report(
+    client: &dyn ChatClient,
+    history: &[Value],
+    notes: Option<&str>,
+    system: &Value,
+    tools: &[Value],
+    room: usize,
+    cancel: Option<&AtomicBool>,
+    role_name: &str,
+    progress: &Progress,
+) -> String {
+    let mut asked = history.to_vec();
+    asked.push(json!({"role":"user", "content":format!(
+        "{NUDGE}The user wants a progress update now. Do not call tools. In at most four short sentences: what is done and checked, what you are doing now, what is left, and any problem. Do not claim anything that has not happened."
+    )}));
+    compact_history(&mut asked, room);
+    let messages = request(system, &asked, notes);
+    let answer = client
+        .chat(&messages, tools, role_name, &mut |_| {}, cancel)
+        .await
+        .map(|response| response.text.trim().to_string())
+        .unwrap_or_default();
+    if !answer.is_empty() {
+        return answer;
+    }
+    let done = progress.plan.iter().filter(|s| s.status == plan::Status::Done).count();
+    match progress.plan.iter().find(|s| s.status != plan::Status::Done) {
+        Some(step) => format!("{done} of {} steps are done. Working on: {}.", progress.plan.len(), step.step),
+        None => "Still working.".into(),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn wrap_up(
     emit: &mut EmitFn<'_>,
@@ -890,6 +1031,7 @@ mod tests {
             backend: "ollama".into(),
             api_key: None,
             project_instructions: String::new(),
+            work: None,
             command_timeout: 5,
             keep_alive: "30m".into(),
         }
@@ -1343,6 +1485,91 @@ mod tests {
     }
     async fn run(message: &str, script: Vec<Result<ChatResponse, ModelError>>) -> Run {
         run_with(message, &mut Vec::new(), script, |_| {}).await
+    }
+
+    #[test]
+    fn announcements_are_told_from_endings() {
+        for text in [
+            "Okay, let's continue with the tests.",
+            "The folder is there.\n\nNow I will write the calculator.",
+            "Great! Next, I'll add the styles:",
+            "I’m going to fix this now.",
+        ] {
+            assert!(announces_more(text), "{text}");
+        }
+        for text in [
+            "The calculator works and all 4 tests pass.",
+            "Done. Let me know if you want more colours.",
+            "I'll need the password. Which one should I use?",
+            "If you give me access, I'll write the file there.",
+            "I will not delete that file without your approval once you decide.",
+        ] {
+            assert!(!announces_more(text), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_announcement_is_not_the_end() {
+        let write = |name: &str| calls(vec![call("write_file", json!({"path":name,"content":"a"}))]);
+        let run = run("Create a.txt, b.txt and c.txt", vec![
+            write("a.txt"),
+            response("Okay, let's continue with the next file."),
+            write("b.txt"),
+            response("Now I'll create the last one."),
+            write("c.txt"),
+            response("All three files exist."),
+        ]).await;
+        assert_eq!(run.out, "All three files exist.");
+        assert!(["a.txt", "b.txt", "c.txt"].iter().all(|f| run.ws.join(f).exists()));
+    }
+
+    fn long(every_ms: Option<u64>) -> impl Fn(&mut Config) {
+        move |config| {
+            config.max_steps = 2;
+            config.work = Some(crate::work::Work { every: every_ms.map(std::time::Duration::from_millis), check_in: None });
+        }
+    }
+
+    #[tokio::test]
+    async fn a_long_job_goes_past_the_step_limit_until_it_says_finished() {
+        let write = |name: &str| calls(vec![call("write_file", json!({"path":name,"content":"a"}))]);
+        let script = vec![
+            write("1.txt"), write("2.txt"), write("3.txt"),
+            response("Three files are there."),
+            Err(ModelError::Connection("localhost".into())),
+            write("4.txt"),
+            response("Finished: four files."),
+        ];
+        let run = run_with("Make four files", &mut Vec::new(), script, long(None)).await;
+        assert_eq!(run.out, "Finished: four files.");
+        assert!(run.ws.join("4.txt").exists());
+        assert!(!run.events.iter().any(|e| matches!(e, Event::StepLimit { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_long_job_that_only_talks_still_ends() {
+        let script = (0..20).map(|_| response("It is fine.")).collect();
+        let run = run_with("Make a file", &mut Vec::new(), script, long(None)).await;
+        assert_eq!(run.client.seen.lock().unwrap().len(), MAX_IDLE + 1);
+    }
+
+    #[tokio::test]
+    async fn updates_are_sent_during_the_work_and_stay_out_of_its_history() {
+        let mut history = Vec::new();
+        let script = vec![
+            response("Just started."),
+            calls(vec![call("write_file", json!({"path":"a.txt","content":"a"}))]),
+            response("One file is done."),
+            response("Finished: one file."),
+        ];
+        let run = run_with("Make a file", &mut history, script, long(Some(0))).await;
+        let updates: Vec<_> = run.events.iter().filter_map(|e| match e {
+            Event::Update { text, .. } => Some(text.as_str()),
+            _ => None,
+        }).collect();
+        assert_eq!(updates, ["Just started.", "One file is done."]);
+        assert_eq!(run.out, "Finished: one file.");
+        assert!(!history.iter().any(|m| m.to_string().contains("progress update")));
     }
 
     #[tokio::test]

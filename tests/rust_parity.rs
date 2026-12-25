@@ -215,11 +215,12 @@ fn command_classification_matrix() {
             "{command}"
         );
     }
+    // Keys are refused outright, because full access and auto-approve exist.
+    assert_eq!(f.sandbox.check_command("cat ~/.ssh/id_rsa", None).action, Action::Deny);
     for command in [
         r"type C:\Windows\win.ini",
         r"Get-Content D:\Other\file.txt",
         r"dir ..\..",
-        "cat ~/.ssh/id_rsa",
         r"type %USERPROFILE%\x",
         "echo $env:APPDATA",
         r"dir \\server\share",
