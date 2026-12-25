@@ -80,3 +80,11 @@ Expected speed is 2-6 tokens/s. That is an estimate; nothing has been measured.
 2. Serve on the home network with `--host 0.0.0.0 --api-key <long random key>`.
 3. Re-run the coding and tool-call checks from `docs/BENCHMARKS.md`.
 4. Start the Fury server and proxy, then measure again with both running.
+
+## Where Kuldur.app keeps your data
+
+Chats, settings, permissions and the workspace are in `~/KuldurData`. Up to 0.3.0 they
+were inside Kuldur.app, where installing a new version deleted them. From 0.4.0 the
+installer copies them out first (`packaging/macos/preinstall`), and the first start copies
+whatever is still in the app (`src/mac_data.rs`). `packaging/macos/check.sh` checks this on
+GitHub for a new install, a reinstall and an update from inside the app.

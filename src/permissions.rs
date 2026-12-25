@@ -431,6 +431,8 @@ mod tests {
         fs::create_dir_all(root.join("config")).unwrap();
         fs::create_dir_all(root.join("logs")).unwrap();
         fs::create_dir_all(&workspace).unwrap();
+        // macOS reaches its temporary folder through a link.
+        let (root, workspace) = (stable_path(&root), stable_path(&workspace));
         let file = root.join("config/permissions.yaml");
         (tmp, root, workspace, file)
     }

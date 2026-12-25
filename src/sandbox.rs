@@ -930,7 +930,7 @@ mod tests {
         let (tmp, sb) = sandbox();
         assert_eq!(
             sb.resolve_path("a/b.txt").unwrap(),
-            tmp.path().join("workspace/a/b.txt")
+            dunce::canonicalize(tmp.path()).unwrap().join("workspace/a/b.txt")
         );
         for bad in [
             "../secret.txt",

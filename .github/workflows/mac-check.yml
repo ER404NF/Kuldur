@@ -58,18 +58,25 @@ jobs:
           set -euxo pipefail
           curl -fsSLO https://github.com/${{ github.repository }}/releases/download/v0.3.0/Kuldur-0.3.0-macos-arm64.pkg
           sudo installer -pkg Kuldur-0.3.0-macos-arm64.pkg -target /
-          data=/Applications/Kuldur.app/Contents/Resources
-          mkdir -p "$data/data/chats" && echo keep > "$data/data/chats/marker.json" && echo "auto_approve: false" > "$data/config/permissions.yaml"
+          bash packaging/macos/check.sh fill
+          cp -Rp /Applications/Kuldur.app old.app
           sudo installer -pkg dist/Kuldur-*-macos-arm64.pkg -target /
-          find /Applications/Kuldur.app -maxdepth 4 | head -40
-          test -f "$data/data/chats/marker.json"
-          test -f "$data/config/permissions.yaml"
-      - name: Open the app
-        if: ${{ !cancelled() }}
+          bash packaging/macos/check.sh open
+          bash packaging/macos/check.sh kept
+      - name: Install the same version again
         run: |
-          set -x
-          open /Applications/Kuldur.app
-          for i in $(seq 20); do curl -fs http://127.0.0.1:8765/api/health && break; sleep 1; done
-          ps aux | grep -i "[k]uldur"
-          curl -fsS http://127.0.0.1:8765/api/info
-          curl -fsS http://127.0.0.1:8765/api/permissions
+          set -euxo pipefail
+          sudo installer -pkg dist/Kuldur-*-macos-arm64.pkg -target /
+          bash packaging/macos/check.sh open
+          bash packaging/macos/check.sh kept
+      - name: Update 0.3.0 from inside the app
+        run: |
+          set -euxo pipefail
+          pkill -x kuldur || true
+          rm -rf ~/KuldurData /Applications/Kuldur.app
+          cp -Rp old.app /Applications/Kuldur.app
+          # The updater replaces only the program and leaves the old launcher.
+          cp dist/kuldur-macos-aarch64 /Applications/Kuldur.app/Contents/MacOS/kuldur
+          chmod +x /Applications/Kuldur.app/Contents/MacOS/kuldur
+          bash packaging/macos/check.sh open
+          bash packaging/macos/check.sh kept

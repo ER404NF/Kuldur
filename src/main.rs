@@ -180,7 +180,7 @@ async fn main() -> Result<()> {
     }
     let config = Config::load(None)?;
     if args.setup {
-        return kuldur::setup::run_cli(std::sync::Arc::new(config), PathBuf::from(kuldur::ROOT)).await;
+        return kuldur::setup::run_cli(std::sync::Arc::new(config), kuldur::runtime_root()).await;
     }
     if args.serve {
         if args.open {

@@ -1,0 +1,3 @@
+#!/bin/sh
+user="$(stat -f %Su /dev/console)"
+[ "$user" = root ] || chown -R "$user":staff /Applications/Kuldur.app

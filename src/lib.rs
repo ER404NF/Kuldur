@@ -8,6 +8,7 @@ pub mod events;
 pub mod factory;
 pub mod fury;
 pub mod live;
+pub mod mac_data;
 pub mod media;
 pub mod model;
 pub mod permissions;
@@ -28,6 +29,9 @@ pub const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 /// Mutable installation data lives beside a packaged executable. Development
 /// builds fall back to the checkout so `cargo run` keeps working.
 pub fn runtime_root() -> std::path::PathBuf {
+    if let Some(data) = mac_data_folder() {
+        return data;
+    }
     if let Some(root) = std::env::var_os("KULDUR_ROOT") {
         return root.into();
     }
@@ -37,7 +41,34 @@ pub fn runtime_root() -> std::path::PathBuf {
     {
         return parent.to_path_buf();
     }
-    mac_bundle().unwrap_or_else(|| ROOT.into())
+    ROOT.into()
+}
+
+/// The owner's data when this program runs from Kuldur.app. The launcher script
+/// of 0.3.0, which an update from inside the app leaves in place, still names
+/// the app's own folder in KULDUR_ROOT; any other value is the owner's choice.
+fn mac_data_folder() -> Option<std::path::PathBuf> {
+    static FOLDER: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    FOLDER
+        .get_or_init(|| {
+            let bundle = mac_bundle()?;
+            let same = |root: std::ffi::OsString| {
+                std::fs::canonicalize(root).ok() == std::fs::canonicalize(&bundle).ok()
+            };
+            if !std::env::var_os("KULDUR_ROOT").is_none_or(same) {
+                return None;
+            }
+            let home = access::home()?;
+            match mac_data::prepare(&bundle, &home) {
+                Ok(data) => Some(data),
+                Err(error) => {
+                    // Never start with an empty history as if nothing had been there.
+                    eprintln!("Kuldur could not set up {}: {error}", home.join(mac_data::FOLDER).display());
+                    std::process::exit(1);
+                }
+            }
+        })
+        .clone()
 }
 
 /// The data folder inside Kuldur.app, when this program is the app's own.

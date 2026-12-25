@@ -147,8 +147,8 @@ jobs:
           cp skills/README.md root/Applications/Kuldur.app/Contents/Resources/skills/
           chmod +x root/Applications/Kuldur.app/Contents/MacOS/*
           printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>kuldur</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleIdentifier</key><string>ai.kuldur.workbench</string><key>CFBundleName</key><string>Kuldur</string><key>CFBundleVersion</key><string>'"$version"'</string><key>CFBundleShortVersionString</key><string>'"$version"'</string></dict></plist>' > root/Applications/Kuldur.app/Contents/Info.plist
-          printf '%s\n' '#!/bin/sh' 'user="$(stat -f %Su /dev/console)"' '[ "$user" = root ] || chown -R "$user":staff /Applications/Kuldur.app' > scripts/postinstall
-          chmod +x scripts/postinstall
+          cp packaging/macos/preinstall packaging/macos/postinstall scripts/
+          chmod +x scripts/preinstall scripts/postinstall
           pkgbuild --root root --scripts scripts --identifier ai.kuldur.workbench --version "$version" "dist/Kuldur-$version-macos-${{ matrix.arch }}.pkg"
           tar -C root/Applications -czf "dist/Kuldur-$version-macos-${{ matrix.arch }}.tar.gz" Kuldur.app
       - uses: actions/upload-artifact@v4

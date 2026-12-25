@@ -1,0 +1,33 @@
+#!/bin/sh
+# Installing replaces everything inside Kuldur.app. Up to 0.3.0 the owner's chats,
+# settings and files were kept in there, so copy them out first. Any failure stops
+# the installation and leaves the old app as it is.
+set -eu
+old=/Applications/Kuldur.app/Contents/Resources
+[ -d "$old" ] || exit 0
+# So that no chat is written while it is copied.
+pkill -f '^/Applications/Kuldur.app/Contents/MacOS/kuldur' || true
+user="$(stat -f %Su /dev/console)"
+if [ "$user" = root ]; then
+  user="$(stat -f %Su "$old")"
+fi
+if [ "$user" = root ]; then
+  [ -d "$old/data" ] || exit 0
+  echo "Kuldur: log in before installing, so that your chats can be kept." >&2
+  exit 1
+fi
+home="$(dscl . -read "/Users/$user" NFSHomeDirectory | sed 's/^NFSHomeDirectory: *//')"
+[ -d "$home" ] || exit 1
+new="$home/KuldurData"
+[ -e "$new/.ready" ] && exit 0
+# As the owner: root must not follow links in a folder the owner controls.
+sudo -u "$user" mkdir -p "$new"
+for part in data workspace config brain skills logs tools; do
+  if [ -e "$old/$part" ] && [ ! -e "$new/$part" ]; then
+    sudo -u "$user" rm -rf "$new/.rescue"
+    sudo -u "$user" cp -Rp "$old/$part" "$new/.rescue"
+    sudo -u "$user" mv "$new/.rescue" "$new/$part"
+  fi
+done
+# The app finishes on its next start: it corrects saved paths and marks the folder ready.
+exit 0
