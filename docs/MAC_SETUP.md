@@ -88,3 +88,15 @@ were inside Kuldur.app, where installing a new version deleted them. From 0.4.0 
 installer copies them out first (`packaging/macos/preinstall`), and the first start copies
 whatever is still in the app (`src/mac_data.rs`). `packaging/macos/check.sh` checks this on
 GitHub for a new install, a reinstall and an update from inside the app.
+
+## The Mac window
+
+From 0.4.1 `src/mac_window.rs` shows the workbench in the system web view (WebKit), so no
+browser is needed for it. Closing the window hides it and jobs go on; Quit ends Kuldur and
+asks first while a job runs. It shows only its own address; other links open in the default
+browser. The microphone needs the text in `packaging/macos/Info.plist`, which an update from
+inside the app does not replace, so after 0.4.0 or earlier dictation needs the installer.
+
+The model cannot know the user name and guesses `/Users/user/Desktop`, which macOS refuses
+with error 13. The prompt names the real folders and `access::at_home` corrects the guess for
+file tools before any check. Commands are refused with the right path instead.
