@@ -1010,7 +1010,7 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
                         outlet: outlet.clone(),
                     });
                 }
-                let slot = JobSlot(long.then(|| state.long_job.clone()));
+                let slot = JobSlot::new(long.then(|| state.long_job.clone()));
                 let permissions_guard = state.permissions_gate.clone().read_owned().await;
                 let sandbox = state.sandbox.read().await.clone();
                 let client = state.client.clone();
@@ -1143,8 +1143,23 @@ async fn websocket_session(socket: WebSocket, state: AppState) {
 /// Clears the long job when it ends, also after a panic.
 struct JobSlot(Option<Arc<Mutex<Option<LongJob>>>>);
 
+static JOBS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether Kuldur is answering or working right now.
+pub fn job_running() -> bool {
+    JOBS.load(Ordering::SeqCst) > 0
+}
+
+impl JobSlot {
+    fn new(slot: Option<Arc<Mutex<Option<LongJob>>>>) -> Self {
+        JOBS.fetch_add(1, Ordering::SeqCst);
+        Self(slot)
+    }
+}
+
 impl Drop for JobSlot {
     fn drop(&mut self) {
+        JOBS.fetch_sub(1, Ordering::SeqCst);
         if let Some(slot) = &self.0
             && let Ok(mut slot) = slot.lock()
         {

@@ -209,6 +209,30 @@ fn string_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("missing or invalid required argument '{key}'"))
 }
 
+/// The arguments with a guessed home folder replaced by the real one, before any
+/// check, so that the checks, the approval and the answer all name the real path.
+fn with_real_home(name: &str, args: &Value) -> Option<Value> {
+    let on_files = files::TOOLS.contains(&name)
+        || search::TOOLS.contains(&name)
+        || project::TOOLS.contains(&name)
+        || reading::TOOLS.contains(&name)
+        || ["read_file", "write_file", "edit_file", "list_dir", "delete_file"].contains(&name);
+    if !on_files {
+        return None;
+    }
+    let mut corrected = args.clone();
+    let mut changed = false;
+    for key in ["path", "from", "to"] {
+        if let Some(value) = corrected.get_mut(key)
+            && let Some(real) = value.as_str().and_then(crate::access::at_home)
+        {
+            *value = real.to_string_lossy().into_owned().into();
+            changed = true;
+        }
+    }
+    changed.then_some(corrected)
+}
+
 pub async fn dispatch(
     name: &str,
     args: &Value,
@@ -219,6 +243,8 @@ pub async fn dispatch(
     state: &mut TurnState,
 ) -> String {
     let started = Instant::now();
+    let corrected = with_real_home(name, args);
+    let args = corrected.as_ref().unwrap_or(args);
     let mut decision = "n/a";
     let mut reason = String::new();
     let result = if let Err(error) = sandbox.permissions.verify_unchanged(sandbox.audit.as_ref()) {
@@ -243,6 +269,11 @@ pub async fn dispatch(
         }
     } else if !args.is_object() {
         "ERROR: tool arguments must be an object".into()
+    } else if let Some((guess, home)) =
+        args.get("command").and_then(Value::as_str).and_then(crate::access::guessed_home)
+    {
+        // Not corrected here: what was checked must be what the shell runs.
+        format!("ERROR: {guess} does not exist. The user's home folder is {}. Use that path", home.display())
     } else if name == plan::NAME {
         plan::run(args, emit)
     } else if browser::TOOLS.contains(&name) {
@@ -415,6 +446,33 @@ mod tests {
         fs::create_dir(&ws).unwrap();
         let sb = Sandbox::new(ws.clone(), vec![ws], vec![], true, None, None).unwrap();
         (tmp, sb)
+    }
+
+    /// The owner's report on 0.4.0: full access, and still "os error 13".
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    #[ignore = "writes to the real desktop"]
+    async fn a_guessed_desktop_is_really_written() {
+        let refused = fs::create_dir_all("/Users/user/Desktop/kuldur-check").unwrap_err();
+        println!("without the correction: {refused}");
+        assert_eq!(refused.raw_os_error(), Some(13));
+
+        let (_tmp, mut sb) = env();
+        sb.permissions.folders =
+            crate::access::whole_computer().into_iter().map(crate::permissions::FolderRule::new).collect();
+        sb.permissions.auto_approve = true;
+        let real = crate::access::home().unwrap().join("Desktop/kuldur-check");
+        let _ = fs::remove_dir_all(&real);
+        let mut state = TurnState::default();
+        let args = json!({"path":"/Users/user/Desktop/kuldur-check/notes.txt", "content":"apple"});
+        let out = dispatch("write_file", &args, &sb, None, None, 10, &mut state).await;
+        println!("{out}");
+        assert_eq!(fs::read_to_string(real.join("notes.txt")).unwrap(), "apple");
+        assert!(out.contains(real.to_str().unwrap()), "{out}");
+        let args = json!({"command":"mkdir /Users/user/Desktop/x"});
+        let out = dispatch("run_command", &args, &sb, None, None, 10, &mut state).await;
+        assert!(out.contains("home folder is"), "{out}");
+        fs::remove_dir_all(&real).unwrap();
     }
 
     #[tokio::test]

@@ -33,6 +33,11 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+/* Labels and buttons are not text to select or type in. The transparent caret
+   also hides the one a browser draws everywhere with caret browsing (F7). */
+body { cursor: default; user-select: none; -webkit-user-select: none; caret-color: transparent; }
+.msg, .approval, pre, code, #toast, #research-output, #code-output, .captions { cursor: auto; user-select: text; -webkit-user-select: text; }
+input, textarea { user-select: text; -webkit-user-select: text; caret-color: auto; }
 [hidden] { display: none !important; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; cursor: pointer; border-radius: 8px; }

@@ -13,12 +13,22 @@ case "$1" in
   open)
     pkill -x kuldur || true
     sleep 1
-    open "$app"
+    open "$app" --stdout "$PWD/app.log" --stderr "$PWD/app.log"
     for _ in $(seq 30); do curl -fs http://127.0.0.1:8765/api/health && break; sleep 1; done
     curl -fsS http://127.0.0.1:8765/api/info
     curl -fsS http://127.0.0.1:8765/api/permissions | tee permissions.json
     grep -q "$HOME/KuldurData/workspace" permissions.json
     if grep -q "Kuldur.app" permissions.json; then exit 1; fi
+    ;;
+  window)
+    # The page is shown by the app itself, and no browser was started.
+    for _ in $(seq 20); do grep -q "Kuldur window: ready" app.log && break; sleep 1; done
+    cat app.log
+    grep -q "Kuldur window: ready" app.log
+    sleep 4
+    lsof -nP -iTCP:8765 -sTCP:ESTABLISHED | grep -i webkit
+    if pgrep -fl "app-profile"; then exit 1; fi
+    screencapture -x "$2.png"
     ;;
   kept)
     test -f ~/KuldurData/.ready

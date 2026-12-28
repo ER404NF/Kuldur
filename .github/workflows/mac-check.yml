@@ -33,6 +33,9 @@ jobs:
       - run: cargo clippy --all-targets --all-features -- -D warnings
       - run: cargo test --lib
         if: ${{ !cancelled() }}
+      - name: Save a file on the desktop with a guessed user name
+        if: ${{ !cancelled() }}
+        run: cargo test --lib a_guessed_desktop_is_really_written -- --ignored --nocapture
       - name: Look at the runner's own screen
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -63,6 +66,7 @@ jobs:
           sudo installer -pkg dist/Kuldur-*-macos-arm64.pkg -target /
           bash packaging/macos/check.sh open
           bash packaging/macos/check.sh kept
+          bash packaging/macos/check.sh window installed
       - name: Install the same version again
         run: |
           set -euxo pipefail
@@ -80,3 +84,7 @@ jobs:
           chmod +x /Applications/Kuldur.app/Contents/MacOS/kuldur
           bash packaging/macos/check.sh open
           bash packaging/macos/check.sh kept
+          bash packaging/macos/check.sh window updated
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: screens, path: "*.png" }

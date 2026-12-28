@@ -199,11 +199,15 @@
   }
 
   // System notices, for the owner who is doing something else meanwhile.
+  // Kuldur's own Mac window shows them through the app.
+  const appNotice = window.webkit?.messageHandlers?.notice;
+
   function allowNotices() {
     if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
   }
 
   function notice(title, body) {
+    if (appNotice && !document.hasFocus()) return appNotice.postMessage(`${title}\n${body.slice(0, 240)}`);
     if (document.hasFocus() || !("Notification" in window) || Notification.permission !== "granted") return;
     const note = new Notification(title, { body: body.slice(0, 240), tag: "kuldur" });
     note.addEventListener("click", () => {

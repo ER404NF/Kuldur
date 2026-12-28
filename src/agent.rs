@@ -40,9 +40,21 @@ const DIGEST_PLAN: &str = "\nPlan:\n";
 
 pub fn system_prompt() -> String {
     let shell = if cfg!(windows) { "PowerShell" } else { "zsh" };
+    // Looked up once: the prompt must stay the same between requests.
+    static PLACES: LazyLock<String> = LazyLock::new(|| {
+        let Some(home) = crate::access::home() else { return String::new() };
+        let folders: Vec<String> =
+            crate::access::usual_folders().iter().map(|path| path.display().to_string()).collect();
+        format!(
+            "\nThe user's home folder is {}. Their own folders: {}. Use exactly these paths for \"my desktop\", \"my documents\" and so on; never guess a user name.",
+            home.display(),
+            folders.join(", ")
+        )
+    });
+    let places = PLACES.as_str();
     format!(
         r#"You are Kuldur, a local assistant running on the user's own computer. You can discuss ideas, plan, write code, and run tools.
-You work inside a workspace folder; relative paths are relative to it. Shell commands run in {shell} with the workspace as the working directory.
+You work inside a workspace folder; relative paths are relative to it. Shell commands run in {shell} with the workspace as the working directory.{places}
 
 Conversation vs. action:
 - If the user is discussing, brainstorming, asking a question or asking for your opinion, answer in chat and do NOT create or change files. If you can answer from what you know, use no tools. If the answer depends on a file, this computer or current facts, look it up with the reading and browsing tools first.
@@ -845,9 +857,11 @@ pub async fn run_agent_with(
                 && let Some(path) = call.arguments.get("path").and_then(Value::as_str)
                 && result.contains("path is outside the allowed directories")
             {
+                let path = crate::access::at_home(path)
+                    .map_or_else(|| path.to_string(), |real| real.to_string_lossy().into_owned());
                 emit(Event::AccessBlocked {
-                    path: path.into(),
-                    folder: sandbox.folder_to_offer(path).map(|f| f.display().to_string()),
+                    folder: sandbox.folder_to_offer(&path).map(|f| f.display().to_string()),
+                    path,
                 });
             }
             progress.note(&call, &result);

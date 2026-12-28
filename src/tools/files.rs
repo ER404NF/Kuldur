@@ -66,7 +66,7 @@ pub fn read_file(path: &Path, start_line: usize, max_lines: usize) -> Result<Str
     if !path.is_file() {
         return Err(format!("not a file: {}", path.display()));
     }
-    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let text = fs::read_to_string(path).map_err(|e| crate::access::explain(&e))?;
     let lines: Vec<_> = text.lines().collect();
     let start = start_line.max(1);
     let mut out = String::new();
@@ -111,14 +111,14 @@ pub fn write_file(
         return Err(format!("is a directory: {display}"));
     }
     let old = if path.exists() {
-        fs::read_to_string(path).map_err(|e| e.to_string())?
+        fs::read_to_string(path).map_err(|e| crate::access::explain(&e))?
     } else {
         String::new()
     };
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        fs::create_dir_all(parent).map_err(|e| crate::access::explain(&e))?;
     }
-    fs::write(path, content).map_err(|e| e.to_string())?;
+    fs::write(path, content).map_err(|e| crate::access::explain(&e))?;
     if let Some(emit) = emit {
         emit(Event::CodeEdit {
             path: display.into(),
@@ -142,9 +142,9 @@ pub fn edit_file(
     if !path.is_file() {
         return Err(format!("not a file: {display}"));
     }
-    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let text = fs::read_to_string(path).map_err(|e| crate::access::explain(&e))?;
     let (updated, places) = edit::apply(&text, edits, reveal)?;
-    fs::write(path, &updated).map_err(|e| e.to_string())?;
+    fs::write(path, &updated).map_err(|e| crate::access::explain(&e))?;
     if let Some(emit) = emit {
         emit(Event::CodeEdit {
             path: display.into(),
@@ -163,7 +163,7 @@ pub fn list_dir(path: &Path) -> Result<String, String> {
         return Err(format!("not a directory: {}", path.display()));
     }
     let mut entries = fs::read_dir(path)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| crate::access::explain(&e))?
         .filter_map(Result::ok)
         .collect::<Vec<_>>();
     entries.sort_by_key(|e| {
@@ -332,7 +332,7 @@ fn create_folder(path: &Path, display: &str) -> Result<String, String> {
     if path.exists() {
         return Err(format!("a file with that name exists: {display}"));
     }
-    fs::create_dir_all(path).map_err(|e| e.to_string())?;
+    fs::create_dir_all(path).map_err(|e| crate::access::explain(&e))?;
     Ok(format!("created folder {display}"))
 }
 
@@ -349,7 +349,7 @@ fn check_transfer(from: &Path, to: &Path, raw_from: &str, raw_to: &str) -> Resul
         ));
     }
     if let Some(parent) = to.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        fs::create_dir_all(parent).map_err(|e| crate::access::explain(&e))?;
     }
     Ok(())
 }
@@ -379,7 +379,7 @@ fn copy_path(
     state: &TurnState,
 ) -> Result<String, String> {
     if from.is_file() {
-        fs::copy(from, to).map_err(|e| e.to_string())?;
+        fs::copy(from, to).map_err(|e| crate::access::explain(&e))?;
         return Ok(format!("copied {raw} to {}", sandbox.show(to)));
     }
     // List first, so a refusal or a huge folder leaves nothing half copied.
@@ -390,9 +390,9 @@ fn copy_path(
     let mut skipped = 0;
     let mut at = 0;
     while at < folders.len() {
-        for entry in fs::read_dir(&folders[at]).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let kind = entry.file_type().map_err(|e| e.to_string())?;
+        for entry in fs::read_dir(&folders[at]).map_err(|e| crate::access::explain(&e))? {
+            let entry = entry.map_err(|e| crate::access::explain(&e))?;
+            let kind = entry.file_type().map_err(|e| crate::access::explain(&e))?;
             let path = entry.path();
             if kind.is_symlink() || !may_read(sandbox, &path, rule, state) {
                 skipped += 1;
@@ -411,7 +411,7 @@ fn copy_path(
     }
     let target = |path: &Path| to.join(path.strip_prefix(from).unwrap_or(path));
     for folder in &folders {
-        fs::create_dir_all(target(folder)).map_err(|e| e.to_string())?;
+        fs::create_dir_all(target(folder)).map_err(|e| crate::access::explain(&e))?;
     }
     for file in &files {
         fs::copy(file, target(file)).map_err(|e| format!("{}: {e}", sandbox.show(file)))?;

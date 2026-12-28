@@ -1,2 +1,3 @@
 packaging/macos/* text eol=lf
+*.icns binary
 *.sh text eol=lf

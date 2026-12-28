@@ -117,6 +117,71 @@ pub fn usual_folders() -> Vec<PathBuf> {
     found
 }
 
+/// The home folder a path was meant to be in. The model cannot see the user's
+/// name, so it guesses: `/Users/user/Desktop`, `/home/me`, `C:\Users\You` or
+/// `/Desktop`. Such a place does not exist, and creating it is refused by the
+/// system whatever the owner allowed (error 13). None when the path is fine.
+pub fn at_home(raw: &str) -> Option<PathBuf> {
+    meant_home(raw, &home()?)
+}
+
+fn meant_home(raw: &str, home: &Path) -> Option<PathBuf> {
+    let raw = raw.trim().trim_matches('"');
+    if let Some(rest) = ["$HOME", "${HOME}", "%USERPROFILE%"].iter().find_map(|name| raw.strip_prefix(name)) {
+        return (rest.is_empty() || rest.starts_with(['/', '\\']))
+            .then(|| home.join(rest.trim_start_matches(['/', '\\'])));
+    }
+    let path = Path::new(raw);
+    let mut bases = vec![home.parent()?.to_path_buf()];
+    if !cfg!(windows) {
+        bases.extend(["/Users", "/home"].map(PathBuf::from));
+    }
+    for base in bases {
+        let Ok(below) = path.strip_prefix(&base) else { continue };
+        let mut parts = below.components();
+        let Some(user) = parts.next() else { continue };
+        // A folder that exists belongs to someone; the system decides about it.
+        // macOS has an empty /home that cannot hold anything.
+        if !base.join(user).exists() {
+            return Some(home.join(parts.as_path()));
+        }
+    }
+    let below = path.strip_prefix("/").ok().filter(|_| !cfg!(windows))?;
+    let first = below.components().next()?;
+    let usual = ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Movies"];
+    (usual.iter().any(|name| first.as_os_str() == *name) && !Path::new("/").join(first).exists())
+        .then(|| home.join(below))
+}
+
+/// The first guessed home folder in a command, with the real one.
+pub fn guessed_home(command: &str) -> Option<(String, PathBuf)> {
+    static PLACE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)(?:^|[\s"'=(])((?:/Users|/home|[a-z]:[\\/]Users)[\\/][^\\/\s"';|&)]+)"#).unwrap()
+    });
+    let home = home()?;
+    PLACE.captures_iter(command).find_map(|found| {
+        let place = &found[1];
+        meant_home(place, &home).map(|real| (place.to_string(), real))
+    })
+}
+
+/// Why the system itself refused, in words that lead to a way out.
+pub fn explain(error: &std::io::Error) -> String {
+    if error.kind() != std::io::ErrorKind::PermissionDenied {
+        return error.to_string();
+    }
+    if cfg!(target_os = "macos") && error.raw_os_error() == Some(1) {
+        return format!(
+            "macOS did not let Kuldur use that folder ({error}). Kuldur's own permissions are not the reason. Tell the user: open System Settings, Privacy & Security, Files and Folders, switch Kuldur on for that folder, then quit and reopen Kuldur"
+        );
+    }
+    let home = home().map(|home| format!(" The user's own folders are in {}.", home.display()));
+    format!(
+        "the system does not let this user write or read there ({error}). Kuldur's own permissions are not the reason.{}",
+        home.unwrap_or_default()
+    )
+}
+
 /// The top of every drive.
 pub fn whole_computer() -> Vec<PathBuf> {
     if cfg!(windows) {
@@ -149,6 +214,41 @@ pub fn folder_to_offer(path: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guessed_home_folder_becomes_the_real_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let users = dunce::canonicalize(temp.path()).unwrap();
+        let home = users.join("anna");
+        std::fs::create_dir_all(home.join("Desktop")).unwrap();
+        std::fs::create_dir_all(users.join("Shared")).unwrap();
+        let meant = |path: &Path| meant_home(&path.to_string_lossy(), &home);
+        assert_eq!(meant(&users.join("user/Desktop/a.txt")), Some(home.join("Desktop/a.txt")));
+        assert_eq!(meant(&users.join("<your name>/Desktop")), Some(home.join("Desktop")));
+        assert_eq!(meant_home("$HOME/Desktop/a.txt", &home), Some(home.join("Desktop/a.txt")));
+        // Real places stay what they are.
+        for real in ["anna/Desktop/a.txt", "Shared/a.txt"] {
+            assert_eq!(meant(&users.join(real)), None, "{real}");
+        }
+        for other in ["notes.txt", "Desktop/a.txt", "~/Desktop/a.txt", "$HOMEWORK/a", "/opt/x"] {
+            assert_eq!(meant_home(other, &home), None, "{other}");
+        }
+        if !cfg!(windows) {
+            assert_eq!(meant_home("/Users/nobody-here/Desktop/a", &home), Some(home.join("Desktop/a")));
+            assert_eq!(meant_home("/Desktop/a", &home), Some(home.join("Desktop/a")));
+        }
+    }
+
+    #[test]
+    fn a_command_with_a_guessed_home_folder_is_noticed() {
+        let users = home().unwrap().parent().unwrap().to_path_buf();
+        let ghost = users.join("nobody-here").join("Desktop");
+        let (guess, real) = guessed_home(&format!("mkdir \"{}\"", ghost.display())).unwrap();
+        assert!(guess.ends_with("nobody-here"));
+        assert_eq!(real, home().unwrap());
+        assert_eq!(guessed_home(&format!("ls {}", home().unwrap().display())), None);
+        assert_eq!(guessed_home("cargo test"), None);
+    }
 
     #[test]
     fn private_places_stay_closed_below_a_wide_rule() {

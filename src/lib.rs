@@ -9,6 +9,8 @@ pub mod factory;
 pub mod fury;
 pub mod live;
 pub mod mac_data;
+#[cfg(target_os = "macos")]
+pub mod mac_window;
 pub mod media;
 pub mod model;
 pub mod permissions;

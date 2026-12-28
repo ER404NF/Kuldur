@@ -158,8 +158,7 @@ async fn turn(
     watcher.abort();
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     kuldur::init_tls();
     // Opened by a double click on Kuldur.app: macOS passes no arguments. The app
     // starts this program directly, because macOS ties the permissions for desktop
@@ -169,6 +168,23 @@ async fn main() -> Result<()> {
     } else {
         Args::parse()
     };
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    // macOS draws windows on the main thread only, so the server runs beside it.
+    #[cfg(target_os = "macos")]
+    if args.serve && args.open {
+        let mut address: std::net::SocketAddr = args.bind.parse()?;
+        if address.ip().is_unspecified() {
+            address.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
+        }
+        let config = Config::load(None)?;
+        return kuldur::mac_window::run(runtime, address, move || async move {
+            kuldur::server::serve(config, &args.bind, args.allow_lan).await
+        });
+    }
+    runtime.block_on(run(args))
+}
+
+async fn run(args: Args) -> Result<()> {
     if let Some(target) = &args.finish_update {
         return kuldur::updater::finish_update(
             target,
@@ -197,8 +213,6 @@ async fn main() -> Result<()> {
                     let _ = std::process::Command::new("cmd")
                         .args(["/C", "start", "", &url])
                         .spawn();
-                    #[cfg(target_os = "macos")]
-                    let _ = std::process::Command::new("open").arg(&url).spawn();
                     #[cfg(all(unix, not(target_os = "macos")))]
                     let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
                     return;

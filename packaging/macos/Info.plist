@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>kuldur</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIdentifier</key><string>ai.kuldur.workbench</string>
+  <key>CFBundleName</key><string>Kuldur</string>
+  <key>CFBundleIconFile</key><string>Kuldur</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>For dictation and Live, when you switch them on. The sound stays on this Mac.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>To read and save files there when you ask Kuldur to.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>To read and save files there when you ask Kuldur to.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>To read and save files there when you ask Kuldur to.</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+  </dict>
+</dict>
+</plist>
