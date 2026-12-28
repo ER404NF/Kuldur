@@ -26,9 +26,11 @@ case "$1" in
     cat app.log
     grep -q "Kuldur window: ready" app.log
     sleep 4
-    lsof -nP -iTCP:8765 -sTCP:ESTABLISHED | grep -i webkit
-    if pgrep -fl "app-profile"; then exit 1; fi
     screencapture -x "$2.png"
+    # Full program names; the page keeps a connection open while it is shown.
+    lsof +c 0 -nP -iTCP:8765 -sTCP:ESTABLISHED | tee connections.txt
+    grep -i webkit connections.txt
+    if pgrep -fl "app-profile"; then exit 1; fi
     ;;
   kept)
     test -f ~/KuldurData/.ready
